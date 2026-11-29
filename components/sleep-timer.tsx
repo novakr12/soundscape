@@ -33,7 +33,9 @@ export default function SleepTimer({ sleep, onChoose }: { sleep: Sleep; onChoose
   return (
     <details className="queue-menu sleep-menu" ref={menu}>
       <summary
-        className={sleep ? "icon-button player-toggle active" : "icon-button player-toggle"}
+        className={["icon-button", "player-toggle", sleep ? "active" : "", left !== null ? "sleep-timed" : ""]
+          .filter(Boolean)
+          .join(" ")}
         data-player="sleep"
         aria-label={label}
         title={label}

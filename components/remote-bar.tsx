@@ -15,6 +15,7 @@ import { nextRepeat, SEEK_STEP_SECONDS, type Shortcut } from "@/lib/play-queue";
 import { stepVolume, toggleMuteVolume, VOLUME_KEY_STEP } from "@/lib/volume";
 import CoverPicture from "./cover-picture";
 import { clock, KindIcon, useLater, usePaced, useResetTimer } from "./devices";
+import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import NowPlayingTheater from "./now-playing-theater";
 import type { PlayerTrack } from "./player";
@@ -301,12 +302,17 @@ export default function RemoteBar({
           <div className="now-playing">
             {track ? (
               <>
-                <strong title={track.title}>
+                <MarqueeText as="strong" title={track.title} resetKey={track.title}>
                   <SongLink trackId={track.trackId} songId={track.songId ?? undefined}>
                     {track.title}
                   </SongLink>
-                </strong>
-                <span className="muted" title={[track.artist, track.album].filter(Boolean).join(" · ")}>
+                </MarqueeText>
+                <MarqueeText
+                  as="span"
+                  className="muted"
+                  title={[track.artist, track.album].filter(Boolean).join(" · ")}
+                  resetKey={`${track.artist}|${track.album ?? ""}`}
+                >
                   <Link className="music-link" href={artistHref} prefetch={false}>
                     {track.artist}
                   </Link>
@@ -318,7 +324,7 @@ export default function RemoteBar({
                       </Link>
                     </>
                   )}
-                </span>
+                </MarqueeText>
               </>
             ) : (
               <strong>Nothing playing</strong>

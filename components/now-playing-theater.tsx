@@ -8,6 +8,7 @@ import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import { releaseCanvas } from "@/lib/cover-canvas";
 import { sizedCover } from "@/lib/cover-size";
 import CoverPicture from "./cover-picture";
+import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import type { PlayerTrack } from "./player";
 import { CloseIcon, FullscreenIcon, LyricsIcon } from "./player-icons";
@@ -404,7 +405,7 @@ export default function NowPlayingTheater({
                   if (event.target instanceof Element && event.target.closest("a")) onClose();
                 }}
               >
-                <h2 className="theater-title" title={track.title}>
+                <MarqueeText as="h2" className="theater-title" title={track.title} resetKey={track.title} active={open}>
                   {!track.newSong ? (
                     <SongLink trackId={track.trackId}>{track.title}</SongLink>
                   ) : track.songId ? (
@@ -418,8 +419,14 @@ export default function NowPlayingTheater({
                   ) : (
                     track.title
                   )}
-                </h2>
-                <p className="theater-subtitle muted" title={[track.artist, track.album].filter(Boolean).join(" · ")}>
+                </MarqueeText>
+                <MarqueeText
+                  as="p"
+                  className="theater-subtitle muted"
+                  title={[track.artist, track.album].filter(Boolean).join(" · ")}
+                  resetKey={`${track.artist}|${track.album ?? ""}`}
+                  active={open}
+                >
                   <Link className="music-link" href={artistHref} prefetch={false}>
                     {track.artist}
                   </Link>
@@ -431,7 +438,7 @@ export default function NowPlayingTheater({
                       </Link>
                     </>
                   )}
-                </p>
+                </MarqueeText>
               </div>
               <PlayerLove artist={track.artist} title={track.title} enabled={canLove} active={open} />
             </div>

@@ -24,6 +24,7 @@ import {
 } from "@/lib/queue-drag";
 import { formatQueueSaved, MAX_PLAYLIST_NAME, type QueueSaveResult } from "@/lib/queue-playlist";
 import CoverPicture from "./cover-picture";
+import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import type { PlayerTrack } from "./player";
 import {
@@ -612,8 +613,9 @@ export function PlayerBar({
         ? `/album/${encodeURIComponent(fallbackAlbumId)}?artist=${encodeURIComponent(current.artist)}&title=${encodeURIComponent(current.album)}`
         : `/music?q=${encodeURIComponent(current.album)}`))
     : undefined;
+  const visible = Boolean(current) && !away;
   return (
-    <div className={`player${entrance}`} hidden={!current || away}>
+    <div className={`player${entrance}`} hidden={!visible}>
       <div className="player-song">
         {current?.cover && (
           <button
@@ -630,7 +632,7 @@ export function PlayerBar({
         <div className="now-playing">
           {current && (
             <>
-              <strong title={current.title}>
+              <MarqueeText as="strong" title={current.title} resetKey={current.title} active={visible}>
                 {!current.newSong ? (
                   <SongLink trackId={current.trackId}>{current.title}</SongLink>
                 ) : current.songId ? (
@@ -644,8 +646,14 @@ export function PlayerBar({
                 ) : (
                   current.title
                 )}
-              </strong>
-              <span className="muted" title={[current.artist, current.album].filter(Boolean).join(" · ")}>
+              </MarqueeText>
+              <MarqueeText
+                as="span"
+                className="muted"
+                title={[current.artist, current.album].filter(Boolean).join(" · ")}
+                resetKey={`${current.artist}|${current.album ?? ""}|${full ? 1 : 0}`}
+                active={visible}
+              >
                 <Link className="music-link" href={artistHref} prefetch={false}>
                   {current.artist}
                 </Link>
@@ -659,7 +667,7 @@ export function PlayerBar({
                 )}
                 {!full && " · 30-second preview"}
                 {length > 1 && ` · ${position + 1} of ${length}`}
-              </span>
+              </MarqueeText>
             </>
           )}
           {error && <span className="error">{error}</span>}

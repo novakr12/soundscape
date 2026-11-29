@@ -183,12 +183,13 @@ textarea::selection {
   margin-bottom: 1rem;
 }
 
-input, button {
+input, button, select {
   font: inherit;
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-button {
+button,
+select {
   padding: 0.25rem 0.5rem;
 }
 
@@ -207,6 +208,39 @@ button {
 :where(button:disabled) {
   opacity: 0.45;
   cursor: default;
+}
+
+:where(select) {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--muted) 14%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+:where(select:hover:not(:disabled)) {
+  background: color-mix(in srgb, var(--muted) 26%, var(--bg));
+  border-color: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+:where(select:active:not(:disabled)) {
+  background: color-mix(in srgb, var(--muted) 34%, var(--bg));
+  border-color: color-mix(in srgb, var(--muted) 65%, transparent);
+}
+
+:where(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(select:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:where(select option) {
+  background: var(--bg);
+  color: var(--fg);
 }
 
 .pager {
@@ -375,6 +409,55 @@ main {
   white-space: nowrap;
 }
 
+.marquee {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-track {
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.marquee[data-scrolling="true"] {
+  text-overflow: clip;
+}
+
+.marquee[data-scrolling="true"] .marquee-track {
+  will-change: transform;
+}
+
+.marquee[data-scrolling="true"][data-edge="start"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+}
+
+.marquee[data-scrolling="true"][data-edge="middle"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+
+.marquee[data-scrolling="true"][data-edge="end"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14px);
+  mask-image: linear-gradient(to right, transparent, #000 14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee {
+    text-overflow: ellipsis;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .marquee-track {
+    display: inline;
+  }
+}
+
 .player-song {
   display: flex;
   align-items: center;
@@ -472,13 +555,24 @@ main {
   color: var(--accent);
 }
 
-.sleep-menu summary {
-  display: inline-flex;
+.sleep-menu summary.icon-button {
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.15rem;
+  width: auto;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--fg);
 }
 
-.sleep-menu summary.active {
+.sleep-menu summary.icon-button.sleep-timed {
+  padding: 0 0.4rem;
+}
+
+.sleep-menu summary.icon-button.active {
   color: var(--accent);
 }
 
@@ -2892,11 +2986,15 @@ tr.selected {
     height: 1.85rem;
   }
 
-  .player .sleep-menu summary {
+  .player .sleep-menu summary.icon-button {
     width: auto;
     min-width: 1.85rem;
     height: 1.85rem;
-    padding: 0 0.25rem;
+    padding: 0;
+  }
+
+  .player .sleep-menu summary.icon-button.sleep-timed {
+    padding: 0 0.3rem;
   }
 
   .player .volume {
