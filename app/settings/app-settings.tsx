@@ -85,7 +85,7 @@ function TitleFixes({ settings, send }: { settings: AppSettingsView; send: (comm
   const playing = settings.playing;
   return (
     <>
-      <h3>Title fixes</h3>
+      <h2>Title fixes</h2>
       {playing ? (
         <FixForm
           key={`${playing.artist}\n${playing.title}`}
@@ -194,18 +194,16 @@ export default function AppSettings() {
 
   return (
     <section id={SECTION} className="app-settings">
-      <h2>This app</h2>
-      <p className="muted">
-        Soundscape Desktop {settings.version}
-        {settings.update && ` · Version ${settings.update} is out. `}
-        {settings.update && (
+      {settings.update && (
+        <div className="app-row">
+          <span>Version {settings.update} is out.</span>
           <button type="button" className="secondary" onClick={() => send({ do: "download" })}>
             Download
           </button>
-        )}
-      </p>
+        </div>
+      )}
 
-      <h3>Scrobbling</h3>
+      <h2>Scrobbling</h2>
       <Toggle label="Send what you play to Soundscape" checked={settings.scrobbling} onChange={option("scrobbling")} />
       <div className="app-row">
         <span className="muted">{scrobblingStatus(settings)}</span>
@@ -224,7 +222,7 @@ export default function AppSettings() {
         )}
       </div>
 
-      <h3>Players</h3>
+      <h2>Players</h2>
       {settings.players.length === 0 ? (
         <p className="muted">Start a music player and it shows up here.</p>
       ) : (
@@ -257,7 +255,7 @@ export default function AppSettings() {
 
       <TitleFixes settings={settings} send={send} />
 
-      <h3>Notifications</h3>
+      <h2>Notifications</h2>
       <Toggle
         label="Show new followers, leaderboard passes and milestones"
         checked={settings.notifications}
@@ -283,7 +281,7 @@ export default function AppSettings() {
         Send a test notification
       </button>
 
-      <h3>Discord</h3>
+      <h2>Discord</h2>
       <Toggle
         label="Show what I'm playing in my Discord status"
         checked={settings.discord}
@@ -320,7 +318,7 @@ export default function AppSettings() {
       </form>
       <p className="muted">Create an app at discord.com/developers/applications and paste its Application ID.</p>
 
-      <h3>Starting and closing</h3>
+      <h2>Starting and closing</h2>
       <Toggle
         label="Start when you log in, without opening the window"
         checked={settings.autostart}
@@ -332,23 +330,25 @@ export default function AppSettings() {
         onChange={option("keep_running")}
       />
       {settings.keep_window !== null && settings.keep_running && (
-        <label className="app-toggle">
-          Keep the window ready after closing it{" "}
-          <select
-            value={settings.keep_window}
-            onChange={(event) => {
-              const seconds = Number(event.target.value);
-              send({ do: "keep-window", seconds });
-              setPushed((before) => before && { ...before, settings: { ...before.settings, keep_window: seconds } });
-            }}
-          >
-            {KEEP_WINDOW_CHOICES.map((seconds) => (
-              <option key={seconds} value={seconds}>
-                {keepWindowLabel(seconds)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="setting-sub">
+          <label className="setting-select">
+            <span>Keep the window ready after closing it</span>
+            <select
+              value={settings.keep_window}
+              onChange={(event) => {
+                const seconds = Number(event.target.value);
+                send({ do: "keep-window", seconds });
+                setPushed((before) => before && { ...before, settings: { ...before.settings, keep_window: seconds } });
+              }}
+            >
+              {KEEP_WINDOW_CHOICES.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {keepWindowLabel(seconds)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       )}
       <Toggle
         label="Use built-in audio player (restart to apply)"
@@ -358,7 +358,7 @@ export default function AppSettings() {
 
       {settings.cpu_rendering_now !== null && (
         <>
-          <h3>Display</h3>
+          <h2>Display</h2>
           <Toggle label="Enable CPU rendering" checked={settings.cpu_rendering} onChange={option("cpu_rendering")} />
           {settings.faster_scripts_now !== null && (
             <Toggle label="Faster scripts" checked={settings.faster_scripts} onChange={option("faster_scripts")} />
@@ -372,8 +372,8 @@ export default function AppSettings() {
             </div>
           )}
           {settings.memory_limit !== null && (
-            <label className="app-toggle">
-              Free memory by loading pages fresh{" "}
+            <label className="setting-select">
+              <span>Free memory by loading pages fresh</span>
               <select
                 value={settings.memory_limit}
                 onChange={(event) => {
@@ -416,7 +416,7 @@ export default function AppSettings() {
         </p>
       )}
 
-      <h3>Account</h3>
+      <h2>Account</h2>
       <div className="app-row">
         <span className="muted">
           {settings.connected && settings.user

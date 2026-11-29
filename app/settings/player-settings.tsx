@@ -42,8 +42,8 @@ export default function PlayerSettings() {
         />{" "}
         Level the volume between songs
       </label>
-      <label className="app-toggle">
-        Crossfade between songs{" "}
+      <label className="setting-select">
+        <span>Crossfade between songs</span>
         <select value={options.crossfade} onChange={(event) => change({ crossfade: Number(event.target.value) })}>
           {CROSSFADE_CHOICES.map((seconds) => (
             <option key={seconds} value={seconds}>
@@ -74,9 +74,9 @@ export default function PlayerSettings() {
         </p>
       )}
       {options.visualizer && (
-        <>
-          <label className="app-toggle">
-            Visualizer style{" "}
+        <div className="setting-sub">
+          <label className="setting-select">
+            <span>Visualizer style</span>
             <select
               value={options.visualizerStyle}
               onChange={(event) => change({ visualizerStyle: event.target.value as VisualizerStyle })}
@@ -86,8 +86,8 @@ export default function PlayerSettings() {
               <option value="dots">Dots</option>
             </select>
           </label>
-          <label className="app-toggle">
-            Visualizer bounciness{" "}
+          <label className="setting-select">
+            <span>Visualizer bounciness</span>
             <select
               value={options.visualizerBounce}
               onChange={(event) => change({ visualizerBounce: event.target.value as VisualizerBounce })}
@@ -98,8 +98,8 @@ export default function PlayerSettings() {
               <option value="extreme">Extreme</option>
             </select>
           </label>
-          <label className="app-toggle">
-            Visualizer bands{" "}
+          <label className="setting-select">
+            <span>Visualizer bands</span>
             <select
               value={options.visualizerBars}
               onChange={(event) => change({ visualizerBars: Number(event.target.value) as VisualizerBarCount })}
@@ -111,7 +111,7 @@ export default function PlayerSettings() {
               ))}
             </select>
           </label>
-        </>
+        </div>
       )}
       <EqualizerSettings equalizer={options.equalizer} onChange={(equalizer) => change({ equalizer })} />
     </>

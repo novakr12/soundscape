@@ -3346,13 +3346,62 @@ tr.selected {
   }
 }
 
+.settings-page > section:not(.danger-zone) + section:not(.danger-zone),
+.settings-page > .danger-zone + .app-settings {
+  margin-top: 2rem;
+  padding-top: 1.75rem;
+  border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+.settings-page > section > h2 {
+  margin: 0 0 0.85rem;
+}
+
 .app-settings {
   scroll-margin-top: 4rem;
 }
 
+.app-settings > h2:not(:first-child) {
+  margin-top: 2rem;
+  padding-top: 1.75rem;
+  border-top: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
 .app-toggle {
-  display: block;
-  margin: 0.35rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.65rem 0;
+  cursor: pointer;
+}
+
+.app-toggle input[type="checkbox"] {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.setting-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  max-width: 26rem;
+  margin: 0.7rem 0;
+}
+
+.setting-select select {
+  min-width: 10.5rem;
+}
+
+.setting-sub {
+  margin: 0.35rem 0 0.9rem 0.55rem;
+  padding-left: 1rem;
+  border-left: 2px solid color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+.setting-sub .setting-select {
+  max-width: 24.45rem;
 }
 
 .app-row {
@@ -3362,6 +3411,10 @@ tr.selected {
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   margin: 0.5rem 0;
+}
+
+.app-settings .app-row {
+  max-width: 34rem;
 }
 
 .app-players {
@@ -4007,7 +4060,7 @@ body.theater-open {
 }
 
 .eq-section {
-  margin-top: 0.75rem;
+  margin-top: 1rem;
 }
 
 .eq-panel {

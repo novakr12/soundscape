@@ -144,6 +144,7 @@ describe("smoke test", () => {
   it("shows the desktop app's settings on the Settings page only when the app sends them", async () => {
     await open("/settings");
     await page.getByRole("heading", { name: "Player" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Scrobbling" }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "This app" }).count(), 0);
     const settings = {
       connected: true,
@@ -180,7 +181,8 @@ describe("smoke test", () => {
       },
       { settings, error: null },
     );
-    await page.getByRole("heading", { name: "This app" }).waitFor();
+    await page.getByRole("heading", { name: "Scrobbling" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "This app" }).count(), 0);
     await page.getByText("3 plays waiting to be sent.").waitFor();
     const weekly = page.getByLabel("Sum up last week on Monday");
     assert.equal(await weekly.isChecked(), false);
@@ -241,7 +243,7 @@ describe("smoke test", () => {
         }),
       );
     });
-    await page.getByText("Soundscape Desktop 0.10.0").waitFor();
+    await page.locator("footer.credit").getByText("Soundscape Desktop 0.10.0").waitFor();
     await page.getByText("Connected to https://music.example.com as sam.").waitFor();
     const limit = page.getByLabel("Free memory by loading pages fresh");
     assert.equal(await limit.inputValue(), "500");

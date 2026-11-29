@@ -37,8 +37,6 @@ export default function AndroidSettings({
 
   return (
     <section id="this-app" className="app-settings">
-      <h2>This app</h2>
-      <p className="muted">Soundscape Android {settings.version}</p>
       {settings.update && (
         <div className="app-row">
           <span>Version {settings.update} is out.</span>
@@ -48,7 +46,7 @@ export default function AndroidSettings({
         </div>
       )}
 
-      <h3>Connection</h3>
+      <h2>Connection</h2>
       {settings.connected ? (
         <p>
           Connected as <strong>{settings.user}</strong>.
@@ -71,7 +69,7 @@ export default function AndroidSettings({
         </button>
       </div>
 
-      <h3>Playback</h3>
+      <h2>Playback</h2>
       <Toggle
         label="Keep the music playing with Android's own player"
         checked={settings.background_playback}
@@ -79,7 +77,7 @@ export default function AndroidSettings({
       />
       {!settings.connected && <p className="muted">Connect the app first.</p>}
 
-      <h3>Downloads</h3>
+      <h2>Downloads</h2>
       <div className="app-row">
         <span className="muted">{settings.downloads ?? "Nothing downloaded yet."}</span>
         <button type="button" className="secondary" onClick={() => send({ do: "open-downloads" })}>
@@ -92,7 +90,7 @@ export default function AndroidSettings({
         onChange={option("downloads_wifi_only")}
       />
 
-      <h3>Notifications</h3>
+      <h2>Notifications</h2>
       <Toggle
         label="Show new followers, leaderboard passes, milestones and new releases"
         checked={settings.notifications}
@@ -124,7 +122,7 @@ export default function AndroidSettings({
 
       {settings.discord_known && (
         <>
-          <h3>Discord</h3>
+          <h2>Discord</h2>
           <Toggle
             label="Show what I'm playing in my Discord status"
             checked={settings.discord}
@@ -165,7 +163,7 @@ export default function AndroidSettings({
 
       {settings.extras && (
         <>
-          <h3>Updates</h3>
+          <h2>Updates</h2>
           <Toggle
             label="Tell me when a new version of the app is out"
             checked={settings.update_notice}

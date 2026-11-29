@@ -28,7 +28,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   return (
-    <>
+    <div className="settings-page">
       <h1>Settings</h1>
 
       <section>
@@ -56,8 +56,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h2>Player</h2>
         <PlayerSettings />
       </section>
-
-      <AppSettings />
 
       <section>
         <h2>Notifications</h2>
@@ -98,6 +96,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </p>
         <DeleteAccountForm username={userId} />
       </section>
-    </>
+
+      <AppSettings />
+    </div>
   );
 }
