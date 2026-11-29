@@ -122,7 +122,7 @@ export default function RemoteBar({
   const volumeReset = useResetTimer(2000);
   const seekLater = useLater((value) => {
     send({ do: "seek", time: value });
-    setGuess({ playing: shown.playing, time: value, since: Date.now() });
+    setGuess({ playing: shown.playing, loading: shown.loading, time: value, since: Date.now() });
     setSeeking(null);
   });
   const volumeLive = usePaced(
@@ -173,18 +173,18 @@ export default function RemoteBar({
   function toggle() {
     const playing = !shown.playing;
     send({ do: playing ? "play" : "pause" });
-    setGuess({ playing, time: shown.time, since: Date.now() });
+    setGuess({ playing, loading: false, time: shown.time, since: Date.now() });
   }
 
   function skip(command: "next" | "previous") {
     send({ do: command });
-    setGuess({ playing: true, time: 0, since: Date.now() });
+    setGuess({ playing: true, loading: true, time: 0, since: Date.now() });
   }
 
   function seekBy(step: number) {
     const time = Math.max(0, length > 0 ? Math.min(shown.time + step, length) : shown.time + step);
     send({ do: "seek", time });
-    setGuess({ playing: shown.playing, time, since: Date.now() });
+    setGuess({ playing: shown.playing, loading: shown.loading, time, since: Date.now() });
   }
 
   keys.current = (shortcut) => {
@@ -297,7 +297,7 @@ export default function RemoteBar({
               <CoverPicture src={track.cover} shown={48} />
             </button>
           )}
-          {here && track && <PlayerVisualizer playing={shown.playing} paused={showTheater} />}
+          {here && track && <PlayerVisualizer playing={shown.playing && !shown.loading} paused={showTheater} />}
           <div className="now-playing">
             {track ? (
               <>
@@ -360,7 +360,8 @@ export default function RemoteBar({
             </button>
             <button
               type="button"
-              className="player-play"
+              className={shown.loading ? "player-play loading" : "player-play"}
+              aria-busy={shown.loading}
               data-player="play"
               aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
               disabled={!track}
@@ -492,11 +493,11 @@ export default function RemoteBar({
           open={showTheater}
           track={theaterTrack}
           contextLabel={here ? undefined : `Playing on ${device.name}`}
-          playing={showTheater && shown.playing}
+          playing={showTheater && shown.playing && !shown.loading}
           time={liveTime}
           onSeek={(seconds) => {
             send({ do: "seek", time: seconds });
-            setGuess({ playing: shown.playing, time: seconds, since: Date.now() });
+            setGuess({ playing: shown.playing, loading: shown.loading, time: seconds, since: Date.now() });
           }}
           onClose={onTheater}
           showLyrics={theaterLyrics}
@@ -505,7 +506,7 @@ export default function RemoteBar({
           visualizer={
             here ? (
               <PlayerVisualizer
-                playing={shown.playing}
+                playing={shown.playing && !shown.loading}
                 paused={!showTheater}
                 className="theater-visualizer"
                 dotLift={24}
@@ -559,7 +560,8 @@ export default function RemoteBar({
               </button>
               <button
                 type="button"
-                className="player-play"
+                className={shown.loading ? "player-play loading" : "player-play"}
+                aria-busy={shown.loading}
                 aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
                 onClick={toggle}
               >

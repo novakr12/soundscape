@@ -185,6 +185,10 @@ textarea::selection {
 
 input, button {
   font: inherit;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+button {
   padding: 0.25rem 0.5rem;
 }
 

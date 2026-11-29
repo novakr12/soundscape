@@ -34,6 +34,7 @@ describe("device reports", () => {
       state: {
         track: { ...song, songId: null, albumHref: null, artistHref: null },
         playing: true,
+        loading: false,
         time: 12.5,
         duration: 200,
         volume: 1,
@@ -86,9 +87,12 @@ describe("device reports", () => {
   });
 
   it("is not playing without a song and drops outside covers", () => {
-    const state = readDeviceState({ track: null, playing: true });
+    const state = readDeviceState({ track: null, playing: true, loading: true });
     assert.equal(state.playing, false);
+    assert.equal(state.loading, false);
     assert.equal(state.volume, 0.8);
+    assert.equal(readDeviceState({ track: song, playing: false, loading: true }).loading, false);
+    assert.equal(readDeviceState({ track: song, playing: true, loading: true }).loading, true);
     assert.equal(readDeviceState({ track: { ...song, cover: "javascript:alert(1)" } }).track?.cover, null);
     assert.equal(
       readDeviceState({ track: { ...song, cover: "https://x.example/a.jpg" } }).track?.cover,
@@ -228,27 +232,51 @@ describe("device helpers", () => {
     assert.equal(isOnline({ at: 1000 }, 1000 + 200_000), false);
   });
 
-  it("moves the clock forward only while playing", () => {
+  it("moves the clock forward only while playing and not loading", () => {
     const state = readDeviceState({ track: song, playing: true, time: 10, duration: 30 });
     assert.equal(timeNow(state, 0, 5000), 15);
     assert.equal(timeNow(state, 0, 60_000), 30);
+    assert.equal(timeNow({ ...state, loading: true }, 0, 5000), 10);
     assert.equal(timeNow({ ...state, playing: false }, 0, 5000), 10);
   });
 
   it("shows what a button press did before the device confirms it", () => {
     const state = readDeviceState({ track: song, playing: true, time: 10, duration: 30 });
     const device = { id: "abcdefgh12", name: "x", kind: "browser" as const, at: 0, state };
-    assert.deepEqual(shownPlayback(device, 2000, null, 2000), { playing: true, time: 12 });
-    assert.deepEqual(shownPlayback(device, 2000, { playing: false, since: 1000 }, 2000), { playing: false, time: 10 });
+    assert.deepEqual(shownPlayback(device, 2000, null, 2000), { playing: true, loading: false, time: 12 });
+    assert.deepEqual(shownPlayback(device, 2000, { playing: false, since: 1000 }, 2000), {
+      playing: false,
+      loading: false,
+      time: 10,
+    });
     assert.deepEqual(shownPlayback(device, 2000, { playing: true, time: 25, since: 1000 }, 2000), {
       playing: true,
+      loading: false,
       time: 26,
     });
     assert.deepEqual(shownPlayback(device, 2000, { playing: true, time: 29.5, since: 1000 }, 3000), {
       playing: true,
+      loading: false,
       time: 30,
     });
-    assert.deepEqual(shownPlayback(device, 9000, { playing: false, since: 1000 }, 9000), { playing: true, time: 19 });
+    assert.deepEqual(shownPlayback(device, 9000, { playing: false, since: 1000 }, 9000), {
+      playing: true,
+      loading: false,
+      time: 19,
+    });
+
+    const loadingDevice = { ...device, state: { ...state, loading: true } };
+    assert.deepEqual(shownPlayback(loadingDevice, 2000, null, 2000), { playing: true, loading: true, time: 10 });
+    assert.deepEqual(shownPlayback(device, 2000, { playing: true, loading: true, time: 0, since: 1000 }, 2000), {
+      playing: true,
+      loading: true,
+      time: 0,
+    });
+    assert.deepEqual(shownPlayback(loadingDevice, 2000, { playing: false, since: 1000 }, 2000), {
+      playing: false,
+      loading: false,
+      time: 10,
+    });
   });
 
   it("names the device", () => {

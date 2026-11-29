@@ -24,6 +24,7 @@ export type DeviceSleep = { kind: "song" } | { kind: "time"; left: number } | nu
 export type DeviceState = {
   track: DeviceTrack | null;
   playing: boolean;
+  loading: boolean;
   time: number;
   duration: number | null;
   volume: number;
@@ -155,9 +156,11 @@ export function readDeviceState(value: unknown): DeviceState {
   const duration = finite(raw.duration);
   const volume = finite(raw.volume);
   const track = readDeviceTrack(raw.track);
+  const playing = track !== null && raw.playing === true;
   return {
     track,
-    playing: track !== null && raw.playing === true,
+    playing,
+    loading: playing && raw.loading === true,
     time: time !== null && time > 0 ? time : 0,
     duration: duration !== null && duration > 0 ? duration : null,
     volume: volume !== null ? Math.min(Math.max(volume, 0), 1) : 0.8,
@@ -288,7 +291,7 @@ export function isOnline(device: { at: number }, now: number) {
 }
 
 export function timeNow(state: DeviceState, at: number, now: number) {
-  const moved = state.playing ? Math.max(0, now - at) / 1000 : 0;
+  const moved = state.playing && !state.loading ? Math.max(0, now - at) / 1000 : 0;
   const time = state.time + moved;
   return state.duration ? Math.min(time, state.duration) : time;
 }
@@ -325,20 +328,21 @@ export function deviceName(kind: DeviceKind, userAgent: string) {
   return system ? `${browserName(userAgent)} on ${system}` : browserName(userAgent);
 }
 
-export type Guess = { playing?: boolean; time?: number; since: number };
+export type Guess = { playing?: boolean; loading?: boolean; time?: number; since: number };
 
 export const GUESS_KEEP_MS = 4000;
 
 export function shownPlayback(device: Device, serverNow: number, guess: Guess | null, now: number) {
   const fresh = guess && now - guess.since < GUESS_KEEP_MS ? guess : null;
   const playing = fresh?.playing ?? device.state.playing;
+  const loading = playing && (fresh?.loading ?? (fresh?.playing === false ? false : device.state.loading));
   if (fresh?.time === undefined) {
-    const time = timeNow({ ...device.state, playing }, device.at, serverNow);
-    return { playing, time };
+    const time = timeNow({ ...device.state, playing, loading }, device.at, serverNow);
+    return { playing, loading, time };
   }
-  const moved = playing ? Math.max(0, now - fresh.since) / 1000 : 0;
+  const moved = playing && !loading ? Math.max(0, now - fresh.since) / 1000 : 0;
   const time = fresh.time + moved;
-  return { playing, time: device.state.duration ? Math.min(time, device.state.duration) : time };
+  return { playing, loading, time: device.state.duration ? Math.min(time, device.state.duration) : time };
 }
 
 export type AppView = { soundscapeDeviceId?: unknown; soundscapeDeviceName?: unknown; soundscapeDeviceHeld?: unknown };

@@ -206,6 +206,7 @@ function idleState(): DeviceState {
   return {
     track: null,
     playing: false,
+    loading: false,
     time: 0,
     duration: null,
     volume: 0.8,
@@ -1347,6 +1348,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const track = tracksRef.current[orderRef.current[positionRef.current]];
     if (!audio || !track) return { ...idleState(), blocked: blocked.current };
     const length = songLength(audio.duration, track.duration);
+    const playing = Boolean(audio.currentSrc) && !audio.paused && !audio.ended;
     return {
       track: {
         trackId: track.trackId,
@@ -1358,7 +1360,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
         albumHref: albumPage(track),
         artistHref: artistPage(track),
       },
-      playing: Boolean(audio.currentSrc) && !audio.paused && !audio.ended,
+      playing,
+      loading: playing && audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA,
       time: pendingTime.current || (Number.isFinite(audio.currentTime) ? audio.currentTime : 0),
       duration: Number.isFinite(length) && length > 0 ? length : null,
       volume: savedVolume(localStorage.getItem("soundscape-volume")),

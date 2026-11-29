@@ -42,7 +42,18 @@ function appView() {
 
 const ID_KEY = "soundscape:device-id";
 const REPORT_AFTER_MS = 400;
-const MEDIA_EVENTS = ["play", "pause", "seeked", "loadedmetadata", "volumechange", "emptied", "ended"];
+const MEDIA_EVENTS = [
+  "play",
+  "playing",
+  "waiting",
+  "canplay",
+  "pause",
+  "seeked",
+  "loadedmetadata",
+  "volumechange",
+  "emptied",
+  "ended",
+];
 
 function deviceId() {
   const given = givenDevice(appView()).id;
