@@ -35,12 +35,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <h2>Privacy</h2>
         <p>
           Your profile is <strong>{hidden ? "private" : "public"}</strong>.{" "}
-          {hidden
-            ? "Only you can see your stats, what you're playing and your listening history."
-            : "Anyone can see your stats, what you're playing and your listening history."}
-        </p>
-        <p className="muted">
-          Either way, your plays count anonymously toward the charts and recommendations.{" "}
           <Link href={`/u/${userId}`}>View your profile</Link>
         </p>
         <form action={togglePrivacy}>
@@ -67,61 +61,40 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <section>
         <h2>Notifications</h2>
-        <p className="muted">
-          Get a notification on your phone or computer when someone follows you, when a friend passes you on the weekly
-          leaderboard and when you reach a play milestone. Turn it on separately on each device.
-        </p>
         <PushSettings publicKey={keys.publicKey} devices={devices} />
       </section>
 
       <section>
         <h2>Now playing image</h2>
-        <p className="muted">
-          A small picture of what you&apos;re listening to, or the last song you played. Put it on a GitHub profile, a
-          website or a forum signature; it updates whenever someone opens the page.
-          {hidden && " Your profile is private, so the picture only says that."}
-        </p>
+        {hidden && <p className="muted">Your profile is private.</p>}
         <NowPlayingShare username={userId} />
       </section>
 
       {signupMode() === "invite" && (
         <section>
           <h2>Invite a friend</h2>
-          <p className="muted">This server is invite only. Each link lets one person create an account.</p>
           <InviteForm days={INVITE_DAYS} />
         </section>
       )}
 
       <section>
         <h2>Password</h2>
-        <p className="muted">
-          Changing it logs you out on your other devices. Your player keeps scrobbling, because it uses your API token.
-        </p>
         <ChangePasswordForm changed={password === "changed"} />
       </section>
 
       <section className="danger-zone">
         <h2>Delete listening history</h2>
-        <p>
-          Removes every play you have, with your stats, Yearscape and your part of the charts. Your account, follows,
-          connections and want list stay. This can&apos;t be undone.
-        </p>
         <p className="muted">
-          A ListenBrainz import starts from the beginning again afterwards. To delete only some plays, select them on
-          the <Link href="/history">History</Link> page.
+          Permanently removes all plays and stats. To delete individual plays, use the{" "}
+          <Link href="/history">History</Link> page.
         </p>
         <DeleteHistoryForm />
       </section>
 
       <section className="danger-zone">
         <h2>Delete account</h2>
-        <p>
-          Removes your account and everything in it: every play, your follows and followers, your API token, your
-          Navidrome and Jellyfin connections and your want list. Your username becomes free for anyone to take. This
-          can&apos;t be undone.
-        </p>
         <p className="muted">
-          To keep a copy of your plays, <Link href="/export">export them</Link> first.
+          Permanently removes your account and all data. You can <Link href="/export">export your plays</Link> first.
         </p>
         <DeleteAccountForm username={userId} />
       </section>

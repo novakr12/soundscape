@@ -22,26 +22,20 @@ export default function ThemeSettings() {
   }
 
   return (
-    <>
-      <fieldset className="theme-choice">
-        <legend className="sr-only">Theme</legend>
-        {THEME_MODES.map((mode) => (
-          <label key={mode}>
-            <input
-              type="radio"
-              name="app-theme"
-              value={mode}
-              checked={options.theme === mode}
-              onChange={() => change(mode)}
-            />{" "}
-            {LABELS[mode]}
-          </label>
-        ))}
-      </fieldset>
-      <p className="muted">
-        Choose light mode, dark mode, or your device setting across Soundscape, including the desktop and Android apps
-        when they are connected.
-      </p>
-    </>
+    <fieldset className="theme-choice">
+      <legend className="sr-only">Theme</legend>
+      {THEME_MODES.map((mode) => (
+        <label key={mode}>
+          <input
+            type="radio"
+            name="app-theme"
+            value={mode}
+            checked={options.theme === mode}
+            onChange={() => change(mode)}
+          />{" "}
+          {LABELS[mode]}
+        </label>
+      ))}
+    </fieldset>
   );
 }

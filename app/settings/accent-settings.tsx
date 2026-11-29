@@ -44,26 +44,15 @@ export default function AccentSettings() {
           Custom
         </label>
       </div>
-      <p className="muted">
-        Colors buttons, links, sliders, charts and the visualizer, here and in the desktop and Android apps when they
-        are connected. Text on the color switches between black and white to stay readable.
-      </p>
       {inApp && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              checked={options.accentIcon}
-              onChange={(event) => change({ accentIcon: event.target.checked })}
-            />{" "}
-            Color the app icon too
-          </label>
-          <p className="muted">
-            On the desktop the window, tray and mini player icons take the color, wherever your desktop shows an
-            app&apos;s own icon. On Android the home screen icon switches to the nearest preset color, which can take a
-            moment and may move it on some launchers.
-          </p>
-        </>
+        <label className="app-toggle">
+          <input
+            type="checkbox"
+            checked={options.accentIcon}
+            onChange={(event) => change({ accentIcon: event.target.checked })}
+          />{" "}
+          Color the app icon too
+        </label>
       )}
     </>
   );

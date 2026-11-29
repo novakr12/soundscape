@@ -34,7 +34,7 @@ export default function PlayerSettings() {
 
   return (
     <>
-      <label>
+      <label className="app-toggle">
         <input
           type="checkbox"
           checked={options.levelling}
@@ -42,12 +42,7 @@ export default function PlayerSettings() {
         />{" "}
         Level the volume between songs
       </label>
-      <p className="muted">
-        Uses the ReplayGain loudness your Navidrome reads from your files, so a quiet album and a loud one play at about
-        the same volume. A whole album keeps its own dynamics. Songs without ReplayGain tags and 30-second previews play
-        as they are.
-      </p>
-      <label>
+      <label className="app-toggle">
         Crossfade between songs{" "}
         <select value={options.crossfade} onChange={(event) => change({ crossfade: Number(event.target.value) })}>
           {CROSSFADE_CHOICES.map((seconds) => (
@@ -57,11 +52,7 @@ export default function PlayerSettings() {
           ))}
         </select>
       </label>
-      <p className="muted">
-        Fades one song into the next. Songs from the same album still follow each other without a gap, the way the album
-        was made.
-      </p>
-      <label>
+      <label className="app-toggle">
         <input
           type="checkbox"
           checked={options.autoplay}
@@ -69,11 +60,7 @@ export default function PlayerSettings() {
         />{" "}
         Keep playing similar music
       </label>
-      <p className="muted">
-        When a single song or the last song in your queue finishes, a radio based on it carries on. Albums and playlists
-        play to the end first. Needs Navidrome.
-      </p>
-      <label>
+      <label className="app-toggle">
         <input
           type="checkbox"
           checked={options.visualizer}
@@ -81,19 +68,14 @@ export default function PlayerSettings() {
         />{" "}
         Show audio visualizer
       </label>
-      <p className="muted">
-        Draws bars that react to the music in the player and the desktop mini player. They stay still when your system
-        asks for reduced motion, and during 30-second previews in a browser.
-      </p>
       {options.visualizer && !readable && (
         <p className="muted" role="note">
-          The visualizer can&apos;t read the audio here, so it stays hidden. It works in Chromium browsers, and in the
-          desktop and Android apps when they are connected and play with their built-in player.
+          Visualizer is unavailable in this browser.
         </p>
       )}
       {options.visualizer && (
         <>
-          <label>
+          <label className="app-toggle">
             Visualizer style{" "}
             <select
               value={options.visualizerStyle}
@@ -104,8 +86,7 @@ export default function PlayerSettings() {
               <option value="dots">Dots</option>
             </select>
           </label>
-          <p className="muted">Bars rise from the bottom, a wave grows from the middle and dots jump.</p>
-          <label>
+          <label className="app-toggle">
             Visualizer bounciness{" "}
             <select
               value={options.visualizerBounce}
@@ -117,8 +98,7 @@ export default function PlayerSettings() {
               <option value="extreme">Extreme</option>
             </select>
           </label>
-          <p className="muted">How high the beat throws them and how quickly they fall back.</p>
-          <label>
+          <label className="app-toggle">
             Visualizer bands{" "}
             <select
               value={options.visualizerBars}
@@ -131,7 +111,6 @@ export default function PlayerSettings() {
               ))}
             </select>
           </label>
-          <p className="muted">More bands show more detail and take a little more room next to the song.</p>
         </>
       )}
       <EqualizerSettings equalizer={options.equalizer} onChange={(equalizer) => change({ equalizer })} />

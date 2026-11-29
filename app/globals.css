@@ -3568,6 +3568,10 @@ tr.selected {
   gap: 0.5rem;
 }
 
+.accent-choices + .app-toggle {
+  margin-top: 0.75rem;
+}
+
 .accent-swatch {
   width: 2rem;
   height: 2rem;

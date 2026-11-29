@@ -50,7 +50,7 @@ export default function EqualizerSettings({
 
   return (
     <div className="eq-section">
-      <label>
+      <label className="app-toggle">
         <input
           type="checkbox"
           checked={equalizer.enabled}
@@ -58,11 +58,11 @@ export default function EqualizerSettings({
         />{" "}
         Enable 10-band equalizer
       </label>
-      <p className="muted" role={nativeEq ? undefined : "note"}>
-        {nativeEq
-          ? "Shapes audio live across 10 frequency bands in the built-in player."
-          : "Applies to the desktop and Android apps' built-in player. Your preset and band settings are saved here and take effect automatically in the app."}
-      </p>
+      {!nativeEq && (
+        <p className="muted" role="note">
+          Applies in the desktop and Android apps.
+        </p>
+      )}
       {equalizer.enabled && (
         <div className="eq-panel">
           <div className="eq-toolbar">

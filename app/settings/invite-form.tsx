@@ -36,7 +36,7 @@ export default function InviteForm({ days }: { days: number }) {
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
-          <p className="muted">Works once, for {days} days. Send it to the person you want to invite.</p>
+          <p className="muted">Works once, for {days} days.</p>
         </>
       )}
     </form>

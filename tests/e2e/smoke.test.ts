@@ -241,7 +241,7 @@ describe("smoke test", () => {
         }),
       );
     });
-    await page.getByText("Soundscape Desktop 0.10.0 on this computer.").waitFor();
+    await page.getByText("Soundscape Desktop 0.10.0").waitFor();
     await page.getByText("Connected to https://music.example.com as sam.").waitFor();
     const limit = page.getByLabel("Free memory by loading pages fresh");
     assert.equal(await limit.inputValue(), "500");
@@ -384,7 +384,7 @@ describe("smoke test", () => {
         error: null,
       },
     );
-    await page.getByText("Soundscape for Android 0.4.0 on this phone.").waitFor();
+    await page.getByText("Soundscape Android 0.4.0").waitFor();
     assert.equal(await page.getByText("Scrobbling", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Open Android settings" }).click();
     await page.getByLabel(/keep the music playing with Android's own player/).uncheck();

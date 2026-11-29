@@ -38,7 +38,7 @@ export default function AndroidSettings({
   return (
     <section id="this-app" className="app-settings">
       <h2>This app</h2>
-      <p className="muted">Soundscape for Android {settings.version} on this phone.</p>
+      <p className="muted">Soundscape Android {settings.version}</p>
       {settings.update && (
         <div className="app-row">
           <span>Version {settings.update} is out.</span>
@@ -51,14 +51,10 @@ export default function AndroidSettings({
       <h3>Connection</h3>
       {settings.connected ? (
         <p>
-          Connected as <strong>{settings.user}</strong>. The app has its own token, which you can see on the Connect
-          page.
+          Connected as <strong>{settings.user}</strong>.
         </p>
       ) : (
-        <p className="muted">
-          Not connected. Connecting gives the app its own token, so it can keep playing when you leave it and show your
-          notifications.
-        </p>
+        <p className="muted">Not connected.</p>
       )}
       <div className="app-row app-buttons">
         {settings.connected ? (
@@ -77,15 +73,11 @@ export default function AndroidSettings({
 
       <h3>Playback</h3>
       <Toggle
-        label="When you leave the app, keep the music playing with Android's own player"
+        label="Keep the music playing with Android's own player"
         checked={settings.background_playback}
         onChange={option("background_playback")}
       />
-      <p className="muted">
-        It picks up from the same song and second, pauses for calls and keeps going with the screen off. Off, the page
-        keeps playing on its own, as in a browser.
-        {!settings.connected && " Needs the app to be connected."}
-      </p>
+      {!settings.connected && <p className="muted">Connect the app first.</p>}
 
       <h3>Downloads</h3>
       <div className="app-row">
@@ -99,10 +91,6 @@ export default function AndroidSettings({
         checked={settings.downloads_wifi_only}
         onChange={option("downloads_wifi_only")}
       />
-      <p className="muted">
-        Download albums and playlists from their pages in the app. Downloaded songs play without a connection, and
-        without using mobile data when you're online.
-      </p>
 
       <h3>Notifications</h3>
       <Toggle
@@ -132,10 +120,7 @@ export default function AndroidSettings({
           />
         </>
       )}
-      <p className="muted">
-        The app checks every 15 minutes while the phone is online.
-        {!settings.connected && " Needs the app to be connected."}
-      </p>
+      {!settings.connected && <p className="muted">Connect the app first.</p>}
 
       {settings.discord_known && (
         <>
@@ -174,11 +159,7 @@ export default function AndroidSettings({
               Save
             </button>
           </form>
-          <p className="muted">
-            Discord shows the name of an application of your own: create one called &ldquo;Soundscape&rdquo; at
-            discord.com/developers/applications and paste its Application ID here. Discord has to be installed and
-            signed in on this phone.
-          </p>
+          <p className="muted">Create an app at discord.com/developers/applications and paste its Application ID.</p>
         </>
       )}
 
@@ -190,7 +171,6 @@ export default function AndroidSettings({
             checked={settings.update_notice}
             onChange={option("update_notice")}
           />
-          <p className="muted">The app looks for a new release on GitHub once a day.</p>
         </>
       )}
 
