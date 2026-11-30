@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { artistIdFor, artistParts, fold, isSongId, mainArtist, slug, songTitle } from "./catalog";
-import { request } from "./http";
+import { limitedAudioStream, request } from "./http";
 import { sql } from "./postgres";
 import { decrypt, encrypt, serverUrl } from "./servers";
 
@@ -368,28 +368,117 @@ export class NavidromeBusy extends NavidromeError {}
 export type CoverImage = { type: string; data: Buffer };
 
 const COVERS_AT_ONCE = 6;
+const WAVEFORM_AT_ONCE = 3;
 const COVER_RETRY_MS = 500;
+type TurnGate = { active: number; waiting: (() => void)[] };
 const globalForCovers = globalThis as unknown as {
-  soundscapeCoverGate?: { active: number; waiting: (() => void)[] };
+  soundscapeCoverGate?: TurnGate;
   soundscapeCoverRequests?: Map<string, Promise<CoverImage | null>>;
+  soundscapeWaveformGate?: TurnGate;
 };
 globalForCovers.soundscapeCoverGate ??= { active: 0, waiting: [] };
 globalForCovers.soundscapeCoverRequests ??= new Map();
+globalForCovers.soundscapeWaveformGate ??= { active: 0, waiting: [] };
 const coverGate = globalForCovers.soundscapeCoverGate;
 const coverRequests = globalForCovers.soundscapeCoverRequests;
+const waveformGate = globalForCovers.soundscapeWaveformGate;
 
-async function takeCoverTurn() {
-  if (coverGate.active < COVERS_AT_ONCE) {
-    coverGate.active++;
+async function takeTurn(gate: TurnGate, limit: number) {
+  if (gate.active < limit) {
+    gate.active++;
     return;
   }
-  await new Promise<void>((resolve) => coverGate.waiting.push(resolve));
+  await new Promise<void>((resolve) => gate.waiting.push(resolve));
 }
 
-function endCoverTurn() {
-  const next = coverGate.waiting.shift();
+function endTurn(gate: TurnGate) {
+  const next = gate.waiting.shift();
   if (next) next();
-  else coverGate.active--;
+  else gate.active--;
+}
+
+async function openWaveformStream(
+  server: Navidrome,
+  songId: string,
+  params: [string, string][],
+  signal?: AbortSignal,
+): Promise<Response | null> {
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), 15_000);
+  const stop = signal ? AbortSignal.any([waiting.signal, signal]) : waiting.signal;
+  try {
+    const upstream = await request(endpoint(server, "stream", [["id", songId], ...params]), { signal: stop });
+    const type = upstream.headers.get("content-type") ?? "";
+    if (!upstream.ok || type.includes("json") || type.includes("xml") || !upstream.body) {
+      await upstream.body?.cancel().catch(() => {});
+      return null;
+    }
+    return upstream;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function streamWaveformSong(
+  server: Navidrome,
+  songId: string,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (!isSongId(songId)) return Response.json({ error: "Unknown song." }, { status: 404 });
+  if (signal?.aborted) return new Response(null, { status: 499 });
+  await takeTurn(waveformGate, WAVEFORM_AT_ONCE);
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    endTurn(waveformGate);
+  };
+  try {
+    if (signal?.aborted) {
+      releaseOnce();
+      return new Response(null, { status: 499 });
+    }
+    let upstream = await openWaveformStream(
+      server,
+      songId,
+      [
+        ["format", "mp3"],
+        ["maxBitRate", "32"],
+      ],
+      signal,
+    );
+    if (!upstream && !signal?.aborted) {
+      upstream = await openWaveformStream(server, songId, [["format", "raw"]], signal);
+    }
+    if (signal?.aborted) {
+      await upstream?.body?.cancel().catch(() => {});
+      releaseOnce();
+      return new Response(null, { status: 499 });
+    }
+    if (!upstream?.body) {
+      releaseOnce();
+      return Response.json({ error: "Navidrome couldn't stream that song." }, { status: 404 });
+    }
+    const contentLength = Number(upstream.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await upstream.body.cancel().catch(() => {});
+      releaseOnce();
+      return Response.json({ error: "Audio is too large for waveform extraction." }, { status: 413 });
+    }
+    const headers = new Headers({ "cache-control": "private, no-store" });
+    for (const name of ["content-type", "content-length"]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    const stream = limitedAudioStream(upstream.body, maxBytes, { signal, onDone: releaseOnce });
+    return new Response(stream, { status: 200, headers });
+  } catch (error) {
+    releaseOnce();
+    throw error;
+  }
 }
 
 async function askForCover(server: Navidrome, coverArtId: string, size: number): Promise<CoverImage | null> {
@@ -429,7 +518,7 @@ export function fetchCoverArt(server: Navidrome, coverArtId: string, size = 300)
   const pending = coverRequests.get(key);
   if (pending) return pending;
   const work = (async () => {
-    await takeCoverTurn();
+    await takeTurn(coverGate, COVERS_AT_ONCE);
     try {
       try {
         return await askForCover(server, coverArtId, size);
@@ -439,7 +528,7 @@ export function fetchCoverArt(server: Navidrome, coverArtId: string, size = 300)
         return await askForCover(server, coverArtId, size);
       }
     } finally {
-      endCoverTurn();
+      endTurn(coverGate);
     }
   })();
   coverRequests.set(key, work);

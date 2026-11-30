@@ -15,6 +15,7 @@ export type PlayerOptions = {
   levelling: boolean;
   crossfade: number;
   autoplay: boolean;
+  waveform: boolean;
   visualizer: boolean;
   visualizerStyle: VisualizerStyle;
   visualizerBounce: VisualizerBounce;
@@ -34,6 +35,7 @@ export const DEFAULT_OPTIONS: PlayerOptions = {
   levelling: true,
   crossfade: 0,
   autoplay: false,
+  waveform: true,
   visualizer: true,
   visualizerStyle: "bars",
   visualizerBounce: "lively",
@@ -54,6 +56,7 @@ export function readOptions(raw: unknown): PlayerOptions {
         ? saved.crossfade
         : DEFAULT_OPTIONS.crossfade,
     autoplay: typeof saved.autoplay === "boolean" ? saved.autoplay : DEFAULT_OPTIONS.autoplay,
+    waveform: typeof saved.waveform === "boolean" ? saved.waveform : DEFAULT_OPTIONS.waveform,
     visualizer: typeof saved.visualizer === "boolean" ? saved.visualizer : DEFAULT_OPTIONS.visualizer,
     visualizerStyle: (VISUALIZER_STYLES as readonly unknown[]).includes(saved.visualizerStyle)
       ? (saved.visualizerStyle as VisualizerStyle)

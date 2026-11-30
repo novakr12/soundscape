@@ -722,7 +722,7 @@ export function PlayerBar({
             <RepeatIcon size={18} one={repeat === "one"} />
           </button>
         </div>
-        <SeekBar audio={live} known={current?.duration} />
+        <SeekBar audio={live} known={current?.duration} track={current} preview={!full} active={visible} />
       </div>
       <div className="player-side">
         <button

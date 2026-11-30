@@ -63,6 +63,14 @@ export default function PlayerSettings() {
       <label className="app-toggle">
         <input
           type="checkbox"
+          checked={options.waveform}
+          onChange={(event) => change({ waveform: event.target.checked })}
+        />{" "}
+        Waveform seekbar
+      </label>
+      <label className="app-toggle">
+        <input
+          type="checkbox"
           checked={options.visualizer}
           onChange={(event) => change({ visualizer: event.target.checked })}
         />{" "}

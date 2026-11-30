@@ -15,16 +15,8 @@ import {
   shapeSpectrum,
 } from "@/lib/visualizer";
 import { PauseIcon, PlayIcon } from "./player-icons";
-
-function clock(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const whole = Math.floor(seconds);
-  const minutes = Math.floor(whole / 60);
-  const rest = String(whole % 60).padStart(2, "0");
-  return minutes >= 60
-    ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
-}
+import type { WaveformTrack } from "./use-waveform";
+import { SeekControl } from "./waveform-seek";
 
 const REFRESH_MS = 250;
 const RUN_EVENTS = ["play", "playing", "pause", "ended", "emptied"];
@@ -338,10 +330,14 @@ export function PlayerVisualizer({
 export function SeekBar({
   audio,
   known,
+  track,
+  preview = false,
   active = true,
 }: {
   audio: RefObject<HTMLAudioElement | null>;
   known?: number;
+  track?: WaveformTrack | null;
+  preview?: boolean;
   active?: boolean;
 }) {
   const [{ time, rawLength }, setState] = useState({ time: 0, rawLength: 0 });
@@ -364,23 +360,15 @@ export function SeekBar({
   const length = songLength(rawLength, known) || 0;
   const at = length > 0 ? Math.min(time, length) : time;
   return (
-    <div className="player-seek">
-      <span className="player-time">{clock(at)}</span>
-      <input
-        type="range"
-        min={0}
-        max={length || 1}
-        step="any"
-        value={at}
-        disabled={length === 0}
-        aria-label="Seek"
-        aria-valuetext={`${clock(at)} of ${clock(length)}`}
-        style={{ "--fill": `${length > 0 ? (at / length) * 100 : 0}%` } as React.CSSProperties}
-        onChange={(event) => {
-          if (audio.current) audio.current.currentTime = Number(event.target.value);
-        }}
-      />
-      <span className="player-time">{clock(length)}</span>
-    </div>
+    <SeekControl
+      at={at}
+      length={length}
+      label="Seek"
+      track={track ? { trackId: track.trackId, songId: track.songId, preview } : null}
+      active={active}
+      onSeek={(value) => {
+        if (audio.current) audio.current.currentTime = value;
+      }}
+    />
   );
 }

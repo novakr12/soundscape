@@ -14,7 +14,7 @@ import {
 import { nextRepeat, SEEK_STEP_SECONDS, type Shortcut } from "@/lib/play-queue";
 import { stepVolume, toggleMuteVolume, VOLUME_KEY_STEP } from "@/lib/volume";
 import CoverPicture from "./cover-picture";
-import { clock, KindIcon, useLater, usePaced, useResetTimer } from "./devices";
+import { KindIcon, useLater, usePaced, useResetTimer } from "./devices";
 import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import NowPlayingTheater from "./now-playing-theater";
@@ -37,6 +37,7 @@ import SleepTimer, { type Sleep } from "./sleep-timer";
 import { useBarEntrance } from "./use-bar-entrance";
 import { useNow } from "./use-now";
 import { VolumeBar } from "./volume-control";
+import { SeekControl } from "./waveform-seek";
 
 const REPEAT_LABELS: Record<RepeatMode, string> = {
   off: "Repeat is off",
@@ -401,26 +402,16 @@ export default function RemoteBar({
               </button>
             )}
           </div>
-          <div className="player-seek">
-            <span className="player-time">{clock(at)}</span>
-            <input
-              type="range"
-              min={0}
-              max={length || 1}
-              step="any"
-              value={at}
-              disabled={length === 0}
-              aria-label={`Seek on ${device.name}`}
-              aria-valuetext={`${clock(at)} of ${clock(length)}`}
-              style={{ "--fill": `${length > 0 ? (at / length) * 100 : 0}%` } as React.CSSProperties}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setSeeking(value);
-                seekLater(value);
-              }}
-            />
-            <span className="player-time">{clock(length)}</span>
-          </div>
+          <SeekControl
+            at={at}
+            length={length}
+            label={`Seek on ${device.name}`}
+            track={track ? { trackId: track.trackId, songId: track.songId } : null}
+            onSeek={(value) => {
+              setSeeking(value);
+              seekLater(value);
+            }}
+          />
         </div>
         <div className="player-side">
           {!here && (
@@ -520,26 +511,17 @@ export default function RemoteBar({
             ) : undefined
           }
           seek={
-            <div className="player-seek">
-              <span className="player-time">{clock(at)}</span>
-              <input
-                type="range"
-                min={0}
-                max={length || 1}
-                step="any"
-                value={at}
-                disabled={length === 0}
-                aria-label={`Seek on ${device.name}`}
-                aria-valuetext={`${clock(at)} of ${clock(length)}`}
-                style={{ "--fill": `${length > 0 ? (at / length) * 100 : 0}%` } as React.CSSProperties}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  setSeeking(value);
-                  seekLater(value);
-                }}
-              />
-              <span className="player-time">{clock(length)}</span>
-            </div>
+            <SeekControl
+              at={at}
+              length={length}
+              label={`Seek on ${device.name}`}
+              track={track ? { trackId: track.trackId, songId: track.songId } : null}
+              active={showTheater}
+              onSeek={(value) => {
+                setSeeking(value);
+                seekLater(value);
+              }}
+            />
           }
           transport={
             <div className="player-skip">

@@ -1930,7 +1930,15 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
               visualizer={
                 <PlayerVisualizer audio={audioRef} paused={!showTheater} className="theater-visualizer" dotLift={24} />
               }
-              seek={<SeekBar audio={audioRef} known={current.duration} active={showTheater} />}
+              seek={
+                <SeekBar
+                  audio={audioRef}
+                  known={current.duration}
+                  track={current}
+                  preview={!full}
+                  active={showTheater}
+                />
+              }
               transport={
                 <div className="player-skip">
                   <button
