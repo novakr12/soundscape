@@ -3404,6 +3404,28 @@ tr.selected {
   max-width: 24.45rem;
 }
 
+@media (max-width: 640px) {
+  .setting-select {
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+  }
+
+  .setting-select > span {
+    min-width: 0;
+  }
+
+  .setting-select select {
+    min-width: 0;
+    flex-shrink: 0;
+    max-width: 55%;
+  }
+
+  .setting-sub {
+    margin-left: 0.4rem;
+    padding-left: 0.75rem;
+  }
+}
+
 .app-row {
   display: flex;
   align-items: center;

@@ -220,7 +220,7 @@ function watchApp(options: PlayerOptions, paint: (levels: number[]) => void) {
   };
   const onBins = (event: Event) => {
     const sent = (event as CustomEvent<unknown>).detail;
-    if (!Array.isArray(sent) || sent.length !== SPECTRUM_BINS) return;
+    if (!Array.isArray(sent) || (sent.length !== SPECTRUM_BINS && sent.length !== WEB_SPECTRUM_BINS)) return;
     levels = shapeSpectrum(sent, levels, options.visualizerBars, options.visualizerBounce);
     paint(levels);
   };
