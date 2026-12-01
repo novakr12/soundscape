@@ -13,6 +13,7 @@ import {
   REST,
   SPECTRUM_BINS,
   shapeSpectrum,
+  WEB_SPECTRUM_BINS,
 } from "@/lib/visualizer";
 import { PauseIcon, PlayIcon } from "./player-icons";
 import type { WaveformTrack } from "./use-waveform";
@@ -150,7 +151,7 @@ function tapFor(element: Capturable, context: AudioContext): Tap | null {
     const stream = element.captureStream?.();
     if (!stream) return null;
     const analyser = context.createAnalyser();
-    analyser.fftSize = SPECTRUM_BINS * 2;
+    analyser.fftSize = WEB_SPECTRUM_BINS * 2;
     analyser.minDecibels = MIN_DECIBELS;
     analyser.maxDecibels = MAX_DECIBELS;
     const tap = { stream, analyser };
@@ -182,14 +183,14 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
   webWatchers++;
   wake();
   document.addEventListener("pointerdown", wake);
-  const bins = new Uint8Array(SPECTRUM_BINS);
+  const bins = new Uint8Array(WEB_SPECTRUM_BINS);
   let tap: Tap | null = null;
   let triedAt = Number.NEGATIVE_INFINITY;
   let levels: number[] = [];
   let last = 0;
   let frame = requestAnimationFrame(function tick(now) {
     frame = requestAnimationFrame(tick);
-    if (now - last < 36) return;
+    if (now - last < 25) return;
     last = now;
     if (!tap) {
       if (now - triedAt < RETAP_MS) return;
@@ -291,7 +292,7 @@ export function PlayerVisualizer({
     let frame = 0;
     let last = 0;
     const draw = (now: number) => {
-      const moving = glide(shownLevels, target, last ? Math.min(now - last, 100) : 16);
+      const moving = glide(shownLevels, target, last ? Math.min(now - last, 100) : 16, options.visualizerBounce);
       bars.forEach((bar, at) => {
         bar.style.transform = barTransform(options.visualizerStyle, shownLevels[at], dotLift);
       });

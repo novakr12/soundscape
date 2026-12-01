@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { VISUALIZER_BAR_CHOICES, VISUALIZER_BOUNCES } from "../lib/player-options";
-import { bandEdges, barTransform, glide, REST, SPECTRUM_BINS, shapeSpectrum } from "../lib/visualizer";
+import {
+  bandEdges,
+  barTransform,
+  glide,
+  REST,
+  SPECTRUM_BINS,
+  shapeSpectrum,
+  WEB_SPECTRUM_BINS,
+} from "../lib/visualizer";
 
 describe("visualizer", () => {
-  it("covers every bin once for each band choice", () => {
-    for (const count of VISUALIZER_BAR_CHOICES) {
-      const edges = bandEdges(count);
-      assert.equal(edges.length, count + 1);
-      assert.equal(edges.at(-1), SPECTRUM_BINS);
-      for (let i = 1; i < edges.length; i++) assert.ok(edges[i] > edges[i - 1], `${count} bands: ${edges}`);
+  it("covers active frequency bins cleanly for each band choice", () => {
+    for (const bins of [SPECTRUM_BINS, WEB_SPECTRUM_BINS]) {
+      for (const count of VISUALIZER_BAR_CHOICES) {
+        const edges = bandEdges(count, bins);
+        assert.equal(edges.length, count + 1);
+        assert.equal(edges[0], bins >= 256 ? 1 : 0);
+        assert.ok((edges.at(-1) ?? 0) <= bins && (edges.at(-1) ?? 0) >= count);
+        for (let i = 1; i < edges.length; i++) assert.ok(edges[i] > edges[i - 1], `${bins}/${count} bands: ${edges}`);
+      }
     }
   });
 
@@ -43,12 +54,40 @@ describe("visualizer", () => {
     for (const bounce of VISUALIZER_BOUNCES) assert.ok(shapeSpectrum(loud, [], 8, bounce)[0] < 0.97, bounce);
   });
 
+  it("separates frequency peaks from valleys and punches sudden transients", () => {
+    const edges = bandEdges(8, WEB_SPECTRUM_BINS);
+    const mix = new Uint8Array(WEB_SPECTRUM_BINS).fill(70);
+    mix.fill(195, edges[2], edges[3]);
+    mix.fill(110, edges[3], edges[4]);
+    mix.fill(190, edges[4], edges[5]);
+
+    const gentleMix = shapeSpectrum(mix, [], 8, "gentle");
+    const extremeMix = shapeSpectrum(mix, [], 8, "extreme");
+    assert.ok(extremeMix[2] > extremeMix[3]);
+    assert.ok(extremeMix[4] > extremeMix[3]);
+    assert.ok(extremeMix[2] - extremeMix[3] > gentleMix[2] - gentleMix[3]);
+
+    const hit = new Uint8Array(WEB_SPECTRUM_BINS);
+    hit.fill(120, edges[4], edges[5]);
+    const steady = shapeSpectrum(hit, [], 8, "extreme")[4];
+    const punched = shapeSpectrum(hit, Array(8).fill(REST), 8, "extreme")[4];
+    assert.ok(steady > REST && steady < 1);
+    assert.ok(punched > steady);
+  });
+
   it("glides toward the levels, rising faster than it falls, and settles", () => {
     const up = [REST];
     assert.equal(glide(up, [1], 16), true);
     const down = [1];
     glide(down, [REST], 16);
     assert.ok(up[0] - REST > 1 - down[0]);
+
+    const gentleMove = [REST];
+    const extremeMove = [REST];
+    glide(gentleMove, [1], 10, "gentle");
+    glide(extremeMove, [1], 10, "extreme");
+    assert.ok(extremeMove[0] > gentleMove[0]);
+
     const settled = [0.5];
     for (let i = 0; i < 60 && glide(settled, [0.8], 8); i++);
     assert.deepEqual(settled, [0.8]);

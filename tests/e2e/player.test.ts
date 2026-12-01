@@ -755,7 +755,7 @@ describe("player", () => {
       await bar.getByRole("button", { name: "Queue on Chrome on Linux" }).click();
       const remoteQueue = other.getByRole("region", { name: "Queue" });
       await remoteQueue.getByText("Queue on Chrome on Linux").waitFor();
-      await remoteQueue.getByRole("button", { name: /Second Wind/ }).click();
+      await remoteQueue.locator(".queue-song", { hasText: "Second Wind" }).click();
       await page.waitForFunction(
         () => document.querySelector(".player .now-playing strong")?.textContent === "Second Wind",
         null,

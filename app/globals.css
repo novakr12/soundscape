@@ -4196,11 +4196,25 @@ body.theater-open {
   }
 }
 
+.player .player-seek-waveform {
+  margin-top: 0.4rem;
+}
+
+@media (min-width: 641px) and (max-width: 1020px) {
+  .player .player-seek-waveform {
+    margin-top: 0;
+  }
+}
+
+.theater-dock .player-seek-waveform {
+  margin-bottom: 0.15rem;
+}
+
 .waveform-track {
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 1.5rem;
+  height: 1.35rem;
   display: flex;
   align-items: center;
   --waveform-rest: color-mix(in srgb, var(--muted) 38%, transparent);
@@ -4208,12 +4222,6 @@ body.theater-open {
 
 .theater-dock .waveform-track {
   height: 2.5rem;
-}
-
-@media (max-width: 640px) {
-  .player .waveform-track {
-    height: 1.4rem;
-  }
 }
 
 .waveform-track:has(.waveform-input:focus-visible) {

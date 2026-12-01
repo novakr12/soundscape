@@ -85,12 +85,14 @@ describe("devices", () => {
     assert.deepEqual((mine.get(laptop) as { state: unknown }).state, {
       track: { ...song, album: null, cover: null, songId: null, albumHref: null, artistHref: null },
       playing: true,
+      loading: false,
       time: 20,
       duration: 180,
       volume: 0.8,
       blocked: false,
       shuffle: null,
       repeat: null,
+      sleep: null,
       upNext: [],
     });
     const theirs = await (await call("/api/devices", otherToken)).json();

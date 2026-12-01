@@ -389,7 +389,7 @@ describe("smoke test", () => {
     await page.getByText("Soundscape Android 0.4.0").waitFor();
     assert.equal(await page.getByText("Scrobbling", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Open Android settings" }).click();
-    await page.getByLabel(/keep the music playing with Android's own player/).uncheck();
+    await page.getByLabel("Keep the music playing with Android's own player").uncheck();
     await page.getByRole("button", { name: "Change server…" }).click();
     await page.getByRole("button", { name: "Disconnect" }).click();
     const sent = await page.evaluate(
