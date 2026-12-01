@@ -4,12 +4,12 @@ import { getNavidrome, isSongId, type Navidrome } from "./navidrome";
 import {
   type AlbumOrder,
   getAlbumCards,
-  getLibrarySongs,
   getNavidromeAlbum,
   getPlaylistSongs,
   getPlaylists,
   getRandomSongs,
   type NavidromeSong,
+  searchLibrarySongs,
 } from "./navidrome-library";
 
 export type LibraryFolder = {
@@ -124,6 +124,6 @@ export async function libraryPage(userId: string, node: LibraryNode): Promise<Li
 export async function librarySearch(userId: string, query: string): Promise<LibraryPage> {
   const server = await getNavidrome(userId);
   if (!server) return { connected: false, title: query, items: [] };
-  const songs = await getLibrarySongs(server, { query, offset: 0, size: SEARCH_SIZE });
+  const songs = await searchLibrarySongs(server, query, SEARCH_SIZE);
   return { connected: true, title: query, items: await songsOf(songs) };
 }

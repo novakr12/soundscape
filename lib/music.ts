@@ -7,9 +7,9 @@ import { getNavidrome } from "./navidrome";
 import {
   findNavidromeAlbum,
   findNavidromeArtist,
-  getLibrarySongs,
   getSong,
   type NavidromeSong,
+  searchLibrarySongs,
 } from "./navidrome-library";
 import { sql } from "./postgres";
 
@@ -104,7 +104,7 @@ export async function navidromeSongsFor(userId: string, query: string, size: num
   const server = await getNavidrome(userId);
   if (!server) return null;
   try {
-    return await toMusicSongs(await getLibrarySongs(server, { query, offset: 0, size }));
+    return await toMusicSongs(await searchLibrarySongs(server, query, size));
   } catch {
     return null;
   }

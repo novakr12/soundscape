@@ -6,8 +6,8 @@ import { sessionOrTokenUser } from "@/lib/token-auth";
 export const dynamic = "force-dynamic";
 
 const LONGEST = 100;
-const LIBRARY_WAIT_MS = 1500;
-const LIBRARY_SONGS = 6;
+const LIBRARY_WAIT_MS = 2500;
+const LIBRARY_SONGS = 10;
 
 function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;

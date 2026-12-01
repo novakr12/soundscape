@@ -11,6 +11,7 @@ const fan = testUser();
 const hidden = testUser();
 const artist = fan.artist;
 const other = `${artist} Tribute`;
+const collective = `The ${fan.run} Collective`;
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 before(async () => {
@@ -23,12 +24,23 @@ before(async () => {
     { artist: other, title: `Zebra Crossing ${fan.run}`, playedAt: minutesAgo(20) },
     { artist, title: `Café Ünique ${fan.run}`, playedAt: minutesAgo(10) },
     { artist, title: `Marmalade Skyline ${fan.run}`, playedAt: minutesAgo(5) },
+    { artist: collective, title: `Day on the Top ${fan.run} of the Hill`, playedAt: minutesAgo(45) },
+    { artist: collective, title: `Day on the Top ${fan.run} of the Hill`, playedAt: minutesAgo(44) },
+    { artist: collective, title: `Day on the Top ${fan.run} of the Hill`, playedAt: minutesAgo(43) },
+    { artist, title: "The Top", playedAt: minutesAgo(40) },
+    { artist, title: "Eternal War", playedAt: minutesAgo(39) },
+    { artist, title: "Eternal War", playedAt: minutesAgo(38) },
+    { artist, title: "Eternal War", playedAt: minutesAgo(37) },
+    { artist, title: "War", playedAt: minutesAgo(36) },
+    { artist, title: "B.Y.O.B.", playedAt: minutesAgo(35) },
+    { artist, title: "Don’t Stop Me", playedAt: minutesAgo(34) },
   ]);
 });
 
 after(async () => {
   await removeTestUser(fan);
   await removeTestUser({ ...fan, artist: other });
+  await removeTestUser({ ...fan, artist: collective });
   await removeTestUser(hidden);
   await closeConnections();
 });
@@ -79,6 +91,21 @@ describe("search", () => {
   it("keeps exact matches above near ones", async () => {
     const songs = await searchSongs(`zebra crossing ${fan.run}`);
     assert.equal(songs[0]?.title, `Zebra Crossing ${fan.run}`);
+  });
+
+  it("ranks exact short, common-word, and punctuated titles at the top", async () => {
+    const topSongs = await searchSongs("The Top", 5);
+    assert.equal(topSongs[0]?.title, "The Top");
+
+    const warSongs = await searchSongs("War", 5);
+    assert.equal(warSongs[0]?.title.toLowerCase(), "war");
+    const warAt = warSongs.findIndex((s) => s.title === "War");
+    const eternalAt = warSongs.findIndex((s) => s.title === "Eternal War");
+    assert.ok(warAt >= 0 && (eternalAt < 0 || warAt < eternalAt));
+
+    assert.equal((await searchSongs("B.Y.O.B.", 5))[0]?.title, "B.Y.O.B.");
+    assert.equal((await searchSongs("dont stop me", 5))[0]?.title, "Don’t Stop Me");
+    assert.equal((await searchSongs(`${artist} byob`, 5))[0]?.title, "B.Y.O.B.");
   });
 
   it("leaves very short words to exact matching", async () => {

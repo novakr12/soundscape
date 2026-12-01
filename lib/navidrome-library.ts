@@ -2,6 +2,7 @@ import { artistSearchQueries, matchesArtistRecord, matchesSongForArtist, sortNav
 import { artistIdFor, mainArtist, slug } from "./catalog";
 import { fromReplayGain, type Gain } from "./levelling";
 import { call, isSongId, type Navidrome, NavidromeError } from "./navidrome";
+import { navidromeSearchQueries, rankNavidromeSongs } from "./navidrome-search";
 
 export type NavidromeLibrary = { id: string; name: string };
 
@@ -127,6 +128,26 @@ export async function getLibrarySongs(
   if (options.libraryId && isSongId(options.libraryId)) params.push(["musicFolderId", options.libraryId]);
   const result = await call<{ searchResult3?: { song?: RawSong[] } }>(server, "search3", params);
   return songs(result.searchResult3?.song);
+}
+
+const SEARCH_POOL = 100;
+
+/** Searches Navidrome songs with punctuation fallbacks and ranks exact title matches first. */
+export async function searchLibrarySongs(
+  server: Navidrome,
+  query: string,
+  size: number,
+  options?: { libraryId?: string },
+): Promise<NavidromeSong[]> {
+  const queries = navidromeSearchQueries(query);
+  if (queries.length === 0 || size <= 0) return [];
+  const pool = Math.max(size, SEARCH_POOL);
+  let found: NavidromeSong[] = [];
+  for (const candidate of queries) {
+    found = await getLibrarySongs(server, { libraryId: options?.libraryId, query: candidate, offset: 0, size: pool });
+    if (found.length > 0) break;
+  }
+  return rankNavidromeSongs(query, found).slice(0, size);
 }
 
 export async function getSong(server: Navidrome, songId: string) {

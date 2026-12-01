@@ -23,6 +23,7 @@ import {
   getPlaylists,
   getSong,
   getSongsOfAlbums,
+  searchLibrarySongs,
 } from "../../lib/navidrome-library";
 import { recordPlay } from "../../lib/plays";
 import { sql } from "../../lib/postgres";
@@ -238,6 +239,46 @@ describe("Browsing Navidrome", () => {
       far.map((song) => song.title),
       ["Far Song"],
     );
+  });
+
+  it("ranks exact Navidrome titles first and retries with cleaned queries", async () => {
+    const catalog = [
+      { id: "s-1", title: "War on War", artist: "Wilco" },
+      { id: "s-2", title: "Eternal War", artist: "Bolt Thrower" },
+      { id: "s-3", title: "War", artist: "Heaven Pierce Her" },
+      { id: "s-4", title: "Don’t Stop", artist: "Fleetwood" },
+    ];
+    const queries: string[] = [];
+    const customServer = createServer((req, res) => {
+      const address = new URL(req.url ?? "", "http://localhost");
+      const query = address.searchParams.get("query") ?? "";
+      queries.push(query);
+      const lower = query.toLowerCase();
+      const matched = catalog.filter((song) =>
+        lower === "dont stop" ? song.title === "Don’t Stop" : song.title.toLowerCase().includes(lower),
+      );
+      res.end(subsonic({ searchResult3: { song: matched } }));
+    });
+    await new Promise<void>((resolve) => customServer.listen(0, "127.0.0.1", resolve));
+    try {
+      const customNav = {
+        url: `http://127.0.0.1:${(customServer.address() as AddressInfo).port}`,
+        username: "dj",
+        password: "secret",
+      };
+      const ranked = await searchLibrarySongs(customNav, "War", 2);
+      assert.deepEqual(
+        ranked.map((s) => s.title),
+        ["War", "War on War"],
+      );
+
+      queries.length = 0;
+      const fallback = await searchLibrarySongs(customNav, "Don’t Stop", 4);
+      assert.equal(fallback[0]?.title, "Don’t Stop");
+      assert.ok(queries.includes("dont stop"));
+    } finally {
+      await new Promise<void>((resolve) => customServer.close(() => resolve()));
+    }
   });
 
   it("lists a library album by album in the chosen order", async () => {
