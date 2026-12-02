@@ -1,4 +1,3 @@
-import type { PlayerTrack } from "@/components/player";
 import { cleanAlbum, linkAlbums } from "./albums";
 import { resolveTracks } from "./aliases";
 import { artistIdFor, mainArtist, slug, songArtist, songTitle } from "./catalog";
@@ -11,9 +10,18 @@ import {
   type NavidromeSong,
   searchLibrarySongs,
 } from "./navidrome-library";
+import type { PlayerTrack } from "./player-tracks";
 import { sql } from "./postgres";
 
-export type MusicSong = PlayerTrack & { album?: string; duration?: number; artistHref?: string; albumHref?: string };
+export type MusicSong = PlayerTrack & {
+  album?: string;
+  albumId?: string;
+  disc?: number;
+  trackNumber?: number;
+  duration?: number;
+  artistHref?: string;
+  albumHref?: string;
+};
 
 export function navidromeCover(coverArt: string | undefined) {
   return coverArt ? `/api/navidrome/cover/${encodeURIComponent(coverArt)}` : undefined;
@@ -74,6 +82,9 @@ export async function toMusicSongs(songs: NavidromeSong[], from: { library?: str
       ...(cover ? { cover } : {}),
       ...(known.has(trackId) ? {} : { newSong: true }),
       ...(song.album ? { album: song.album } : {}),
+      ...(song.albumId ? { albumId: song.albumId } : {}),
+      ...(song.disc ? { disc: song.disc } : {}),
+      ...(song.track ? { trackNumber: song.track } : {}),
       ...(song.duration ? { duration: song.duration } : {}),
       artistHref,
       ...(albumHref ? { albumHref } : {}),

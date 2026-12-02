@@ -1,14 +1,11 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { paintAccent } from "@/lib/accent";
 import {
   BRIDGE_VERSION,
   bridgeTracks,
+  closeTopOverlay,
   type HandBack,
-  idleNative,
-  type NativePort,
-  nativeDevice,
   nativePort,
   readCommand,
   readHandBack,
@@ -17,32 +14,21 @@ import {
   savedVolume,
   wantsRemote,
 } from "@/lib/app-bridge";
-import { albumIdFor, artistIdFor } from "@/lib/catalog";
-import {
-  type AppView,
-  type Device,
-  type DeviceCommand,
-  type DeviceState,
-  givenDevice,
-  MOST_UP_NEXT,
-  timeNow,
-} from "@/lib/devices";
+import { type Device, type DeviceCommand, type DeviceState, MOST_UP_NEXT, timeNow } from "@/lib/devices";
 import { HAND_BACK_STEP_MS, HAND_BACK_WITHIN_MS, handBackStep, phoneTime } from "@/lib/hand-back";
-import { type Gain, gainLevel, playingAnAlbum } from "@/lib/levelling";
+import { gainLevel, playingAnAlbum } from "@/lib/levelling";
 import {
   compactTracks,
   countsAsPlay,
   heardStep,
   inOrder,
   insertAfter,
-  LONGEST_QUEUE,
   moveAt,
   nextPosition,
   nextRepeat,
   queueWindow,
   type Repeat,
   removeAt,
-  restoreQueue,
   type Shortcut,
   seekTarget,
   shuffleAfter,
@@ -52,10 +38,20 @@ import {
   trimPlayed,
   unshuffle,
 } from "@/lib/play-queue";
-import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
-import type { QueueSaveResult } from "@/lib/queue-playlist";
-import type { RadioMore, RadioSeed } from "@/lib/radio";
-import { paintTheme, syncThemeColor } from "@/lib/theme";
+import {
+  albumPage,
+  applyTrackInfo,
+  artistPage,
+  handed,
+  idleState,
+  type PlayerTrack,
+  radioExclusions,
+  remoteTrack,
+  savedTrack,
+  sourceFor,
+  type TrackInfo,
+} from "@/lib/player-tracks";
+import type { RadioSeed } from "@/lib/radio";
 import { DevicesPanel, type LocalPlayer, PlayingElsewhere, useDeviceLink } from "./devices";
 import { type PartyControls, useParty } from "./listening-party";
 import LyricsPanel from "./lyrics-panel";
@@ -63,26 +59,19 @@ import NowPlayingTheater from "./now-playing-theater";
 import { PlayerBar, QueuePanel } from "./player-bar";
 import { NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from "./player-icons";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
+import { announceNowPlaying, countPlay, radioBatch, saveNativeQueue, saveQueuePlaylist } from "./player-requests";
 import { PlayerVisualizer, PlayPauseButton, SeekBar } from "./player-transport";
 import RemoteBar from "./remote-bar";
 import ShortcutsDialog from "./shortcuts-dialog";
 import SleepTimer, { type Sleep } from "./sleep-timer";
 import { useMediaSession } from "./use-media-session";
+import { useNativePort } from "./use-native-port";
+import { usePlayerOptions } from "./use-player-options";
+import { usePlayerPanels } from "./use-player-panels";
+import { forgetSavedTime, savedPlayMode, savePlayMode, takeSavedQueue, useSavedQueue } from "./use-saved-queue";
 import VolumeControl from "./volume-control";
 
-export type PlayerTrack = {
-  trackId: string;
-  title: string;
-  artist: string;
-  cover?: string;
-  songId?: string;
-  newSong?: boolean;
-  album?: string;
-  albumHref?: string;
-  artistHref?: string;
-  gain?: Gain;
-  duration?: number;
-};
+export type { PlayerTrack };
 
 type PlayerContextValue = {
   current: PlayerTrack | null;
@@ -106,17 +95,12 @@ type PlayerContextValue = {
   party: PartyControls;
 };
 
-const SETTINGS_KEY = "soundscape:player";
 const RADIO_REFILL_AT = 3;
 const RADIO_REMEMBERS = 500;
 const RADIO_RETRY_MS = 20_000;
 const FADE_OUT_MS = 10_000;
 const FADE_STEPS = 40;
 const FADE_TICK_MS = 100;
-const QUEUE_KEY = "soundscape:queue";
-const TIME_KEY = "soundscape:player-time";
-const RESUME_KEY = "soundscape:resume";
-const SAVE_TIME_EVERY_MS = 5000;
 
 const RESTART_AFTER_SECONDS = 3;
 const SKIP_BROKEN_AFTER_MS = 1500;
@@ -151,74 +135,7 @@ export function useCurrentTrackId() {
   return useContext(PlayerTrackIdContext);
 }
 
-function artistPage(track: PlayerTrack) {
-  if (track.artistHref) return track.artistHref;
-  const id = artistIdFor(track.artist);
-  return id
-    ? `/artist/${encodeURIComponent(id)}?name=${encodeURIComponent(track.artist)}`
-    : `/music?q=${encodeURIComponent(track.artist)}`;
-}
-
-function albumPage(track: PlayerTrack) {
-  if (track.albumHref) return track.albumHref;
-  if (!track.album) return null;
-  const id = albumIdFor(track.artist, track.album);
-  return id
-    ? `/album/${encodeURIComponent(id)}?artist=${encodeURIComponent(track.artist)}&title=${encodeURIComponent(track.album)}`
-    : `/music?q=${encodeURIComponent(track.album)}`;
-}
-
-function remoteTrack(track: {
-  trackId: string;
-  title: string;
-  artist: string;
-  album?: string | null;
-  albumHref?: string | null;
-  artistHref?: string | null;
-  songId?: string | null;
-}): PlayerTrack {
-  return {
-    trackId: track.trackId,
-    title: track.title,
-    artist: track.artist,
-    ...(track.album ? { album: track.album } : {}),
-    ...(track.albumHref ? { albumHref: track.albumHref } : {}),
-    ...(track.artistHref ? { artistHref: track.artistHref } : {}),
-    ...(track.songId ? { songId: track.songId } : {}),
-  };
-}
-
-function handed(track: PlayerTrack) {
-  return {
-    trackId: track.trackId,
-    title: track.title,
-    artist: track.artist,
-    ...(track.album ? { album: track.album } : {}),
-    ...(track.albumHref ? { albumHref: track.albumHref } : {}),
-    ...(track.artistHref ? { artistHref: track.artistHref } : {}),
-    ...(track.cover ? { cover: track.cover } : {}),
-    ...(track.songId ? { songId: track.songId } : {}),
-    ...(track.duration ? { duration: track.duration } : {}),
-  };
-}
-
-function idleState(): DeviceState {
-  return {
-    track: null,
-    playing: false,
-    loading: false,
-    time: 0,
-    duration: null,
-    volume: 0.8,
-    blocked: false,
-    shuffle: null,
-    repeat: null,
-    sleep: null,
-    upNext: [],
-  };
-}
-
-function unloadAudio(audio: HTMLAudioElement) {
+function unload(audio: HTMLAudioElement) {
   audio.pause();
   audio.preload = "none";
   audio.removeAttribute("src");
@@ -241,7 +158,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [repeat, setRepeat] = useState<Repeat>("off");
   const queue = useMemo(() => order.map((index) => tracks[index]), [order, tracks]);
   const current = queue[position] ?? null;
-  const [options, setOptions] = useState<PlayerOptions>(DEFAULT_OPTIONS);
+  const { options, optionsRef } = usePlayerOptions();
   const [radio, setRadio] = useState<RadioSeed | null>(null);
   const radioLoading = useRef(false);
   const gaveUpOn = useRef<string | null>(null);
@@ -251,7 +168,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [sleep, setSleep] = useState<Sleep>(null);
   const [fadeIn, setFadeIn] = useState(1);
   const fading = useRef(false);
-  const optionsRef = useRef<PlayerOptions>(DEFAULT_OPTIONS);
   const sleepRef = useRef<Sleep>(null);
   const level = options.levelling ? gainLevel(current?.gain, playingAnAlbum(queue, position)) : 1;
   const tracksRef = useRef<PlayerTrack[]>([]);
@@ -299,15 +215,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const skipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const radioRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentTrack = () => tracksRef.current[orderRef.current[positionRef.current]] ?? null;
-  const [showQueue, setShowQueue] = useState(false);
-  const [showLyrics, setShowLyrics] = useState(false);
-  const [showDevices, setShowDevices] = useState(false);
-  const [showTheater, setShowTheater] = useState(false);
-  const [theaterMounted, setTheaterMounted] = useState(false);
-  const showTheaterRef = useRef(false);
-  showTheaterRef.current = showTheater;
-  const [theaterLyrics, setTheaterLyrics] = useState(true);
-  const [showShortcuts, setShowShortcuts] = useState(false);
   const actions = useRef<Actions>(null as unknown as Actions);
   const steady = useMemo<Actions>(
     () => ({
@@ -330,10 +237,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const local = useRef<LocalPlayer>({ state: () => idleState(), obey: () => {} });
   const link = useDeviceLink(local, username);
   const [following, setFollowing] = useState<string | null>(null);
-  const [native, setNative] = useState<Device | null>(null);
-  const port = useRef<NativePort | null>(null);
-  const nativeRef = useRef<Device | null>(null);
-  nativeRef.current = native;
+  const { native, nativeRef, port, tellNative } = useNativePort(() => setFollowing(null));
   const followed = following ? (link.devices.find((device) => device.id === following) ?? native) : native;
   const here = followed !== null && native !== null && followed.id === native.id;
   const party = useParty(username, () => nativeRef.current?.id ?? link.me?.id ?? null);
@@ -365,20 +269,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     },
   };
 
-  function tellNative(message: unknown) {
-    const channel = port.current;
-    if (!channel) return false;
-    try {
-      channel.postMessage(JSON.stringify(message));
-      return true;
-    } catch {
-      port.current = null;
-      nativeRef.current = null;
-      setNative(null);
-      return false;
-    }
-  }
-
   function sendTo(device: Device, command: DeviceCommand): Promise<string | null> {
     const nativePlayer = nativeRef.current;
     if (port.current && nativePlayer && device.id === nativePlayer.id) {
@@ -392,30 +282,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     }
     return link.send(device.id, command);
   }
-
-  useEffect(() => {
-    const found = nativePort(window as Window & { soundscapeNative?: unknown });
-    if (!found) return;
-    port.current = found;
-    setNative(idleNative(givenDevice(window as Window & AppView), Date.now()));
-    const view = window as Window & { soundscapeNativeReport?: (value: unknown) => void };
-    view.soundscapeNativeReport = (value) => {
-      const device = nativeDevice(value, Date.now());
-      if (!device) return;
-      if (device.state.playing && !nativeRef.current?.state.playing) setFollowing(null);
-      setNative(device);
-    };
-    try {
-      found.postMessage(JSON.stringify({ do: "hello" }));
-    } catch {
-      port.current = null;
-      setNative(null);
-    }
-    return () => {
-      delete view.soundscapeNativeReport;
-      port.current = null;
-    };
-  }, []);
 
   function bind(element: HTMLAudioElement) {
     const mine = () => element === audioRef.current;
@@ -484,8 +350,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       if (loadTimer.current) clearTimeout(loadTimer.current);
       if (skipTimer.current) clearTimeout(skipTimer.current);
       if (radioRetryTimer.current) clearTimeout(radioRetryTimer.current);
-      if (audioRef.current) unloadAudio(audioRef.current);
-      if (standbyRef.current) unloadAudio(standbyRef.current);
+      if (audioRef.current) unload(audioRef.current);
+      if (standbyRef.current) unload(standbyRef.current);
     },
     [],
   );
@@ -498,13 +364,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const now = Date.now();
     if (announced.current.id === id && now - announced.current.at < ANNOUNCE_AGAIN_AFTER_MS) return;
     announced.current = { id, at: now };
-    fetch("/api/now-playing", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(
-        track.songId ? { trackId: track.trackId, songId: track.songId } : { trackId: track.trackId },
-      ),
-    }).catch(() => {});
+    announceNowPlaying(track);
   }
 
   function describe(track: PlayerTrack, isFull: boolean) {
@@ -521,29 +381,22 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as { shuffle?: unknown; repeat?: unknown };
-      if (saved.shuffle === true) {
-        shuffleRef.current = true;
-        setShuffle(true);
-      }
-      if (saved.repeat === "all" || saved.repeat === "one") {
-        repeatRef.current = saved.repeat;
-        setRepeat(saved.repeat);
-      }
-    } catch {}
+    const saved = savedPlayMode();
+    shuffleRef.current = saved.shuffle;
+    setShuffle(saved.shuffle);
+    repeatRef.current = saved.repeat;
+    setRepeat(saved.repeat);
   }, []);
 
   usePlayerKeys(audioRef, tracksRef, keyHandlers, remoteKeys);
 
   useEffect(() => {
-    const view = window as Window & { soundscapePlayer?: unknown; soundscapeBridgeRemote?: unknown };
-    view.soundscapePlayer = {
+    window.soundscapePlayer = {
       version: BRIDGE_VERSION,
-      native: nativePort(view as Window & { soundscapeNative?: unknown }) !== null,
+      native: nativePort(window) !== null,
       state: () => {
         const elsewhere = away.current.device;
-        if (elsewhere && wantsRemote(view)) return remoteBridgeState(elsewhere, Date.now() + away.current.offset);
+        if (elsewhere && wantsRemote(window)) return remoteBridgeState(elsewhere, Date.now() + away.current.offset);
         const audio = audioRef.current;
         const order = orderRef.current;
         const inPlayOrder = order.map((index) => tracksRef.current[index]).filter(Boolean);
@@ -564,7 +417,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       command: (name: unknown, value?: unknown) => {
         const command = readCommand(name);
         const elsewhere = away.current.device;
-        if (command && elsewhere && wantsRemote(view)) {
+        if (command && elsewhere && wantsRemote(window)) {
           const sent = remoteCommand(command, value, elsewhere.state.playing);
           if (sent) away.current.send(sent);
           return sent !== null;
@@ -588,28 +441,21 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
         const back = readHandBack(value, orderRef.current.length);
         return back ? bridge.current(back) : false;
       },
+      closeOverlay: () => {
+        if (closeTopOverlay()) return true;
+        const dialogs = document.querySelectorAll("dialog[open]");
+        const top = dialogs[dialogs.length - 1] as HTMLDialogElement | undefined;
+        if (top) {
+          top.close();
+          return true;
+        }
+        return false;
+      },
     };
     return () => {
-      delete view.soundscapePlayer;
+      delete window.soundscapePlayer;
     };
-  }, []);
-
-  useEffect(
-    () =>
-      watchOptions((next) => {
-        paintTheme(next.theme, document.documentElement);
-        syncThemeColor(next.theme, document);
-        paintAccent(next.accent, document.documentElement);
-        try {
-          const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
-          bridge?.postMessage(JSON.stringify({ do: "icon", accent: next.accentIcon ? next.accent : null }));
-          bridge?.postMessage(JSON.stringify({ do: "theme", theme: next.theme }));
-        } catch {}
-        optionsRef.current = next;
-        setOptions(next);
-      }),
-    [],
-  );
+  }, [optionsRef]);
 
   useEffect(() => {
     if (sleep?.kind !== "time") return;
@@ -631,62 +477,16 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   function restoreSaved() {
     if (playing.current > 0 || port.current) return;
-    try {
-      const saved = restoreQueue(JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "null"));
-      if (!saved) return;
-      const savedTime = Number(localStorage.getItem(TIME_KEY));
-      const time = Number.isFinite(savedTime) && savedTime > 0 ? savedTime : saved.time;
-      const resume = sessionStorage.getItem(RESUME_KEY) === "1";
-      sessionStorage.removeItem(RESUME_KEY);
-      arrange(saved.tracks, saved.order, saved.position);
-      start(saved.tracks[saved.order[saved.position]], resume, time);
-    } catch {}
+    const saved = takeSavedQueue();
+    if (!saved) return;
+    arrange(saved.tracks, saved.order, saved.position);
+    start(saved.tracks[saved.order[saved.position]], saved.resume, saved.time);
   }
 
-  useEffect(() => {
-    if (order.length === 0) return;
-    try {
-      const keep = tracks.slice(0, LONGEST_QUEUE);
-      const kept = order.filter((index) => index < keep.length);
-      localStorage.setItem(
-        QUEUE_KEY,
-        JSON.stringify({ tracks: keep, order: kept, position: Math.min(position, kept.length - 1), time: 0 }),
-      );
-    } catch {}
-  }, [tracks, order, position]);
-
-  useEffect(() => {
-    if (order.length === 0) return;
-    const saveTime = () => {
-      try {
-        const audio = audioRef.current;
-        const time = pendingTime.current || audio?.currentTime || 0;
-        if (time > 0) localStorage.setItem(TIME_KEY, String(time));
-      } catch {}
-    };
-    const tick = () => {
-      const audio = audioRef.current;
-      if (audio && !audio.paused) saveTime();
-    };
-    const leave = () => {
-      saveTime();
-      try {
-        if (audioRef.current && !audioRef.current.paused) sessionStorage.setItem(RESUME_KEY, "1");
-        else sessionStorage.removeItem(RESUME_KEY);
-      } catch {}
-    };
-    const timer = setInterval(tick, SAVE_TIME_EVERY_MS);
-    window.addEventListener("pagehide", leave);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("pagehide", leave);
-    };
-  }, [order.length]);
+  useSavedQueue(tracks, order, position, audioRef, pendingTime);
 
   function remember() {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ shuffle: shuffleRef.current, repeat: repeatRef.current }));
-    } catch {}
+    savePlayMode(shuffleRef.current, repeatRef.current);
   }
 
   function arrange(nextTracks: PlayerTrack[], nextOrder: number[], index: number) {
@@ -702,12 +502,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (handOver(index)) return;
     arrange(tracksRef.current, orderRef.current, index);
     start(tracksRef.current[orderRef.current[index]]);
-  }
-
-  function sourceFor(track: PlayerTrack) {
-    return track.songId
-      ? `/api/full-song/${encodeURIComponent(track.songId)}`
-      : `/api/listen/${encodeURIComponent(track.trackId)}`;
   }
 
   function preparedKey(index: number) {
@@ -805,8 +599,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     learn(track, id);
     return true;
   }
-
-  const unload = unloadAudio;
 
   function crossfade(old: HTMLAudioElement, seconds: number) {
     stopCrossfade();
@@ -976,14 +768,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const track = currentTrack();
     if (!track) return;
     state.counted = true;
-    fetch("/api/play", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(
-        track.songId ? { trackId: track.trackId, songId: track.songId } : { trackId: track.trackId },
-      ),
-    })
-      .then((response) => (response.ok ? (response.json() as Promise<{ trackId?: string; artist?: string }>) : null))
+    countPlay(track)
       .then((saved) => {
         if (saved?.trackId && track.newSong) markSaved(track, saved.trackId, saved.artist);
       })
@@ -1118,17 +903,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     arrange(nextTracks, nextOrder, positionRef.current);
   }
 
-  async function radioBatch(seed: RadioSeed, exclude: string[], more: RadioMore = {}) {
-    const response = await fetch("/api/radio", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...seed, ...more, exclude }),
-    });
-    const answer = (await response.json().catch(() => null)) as { songs?: PlayerTrack[]; error?: string } | null;
-    if (!response.ok) throw new Error(answer?.error ?? "The radio couldn't start");
-    return answer?.songs ?? [];
-  }
-
   async function startRadio(seed: RadioSeed) {
     try {
       const songs = await radioBatch(seed, []);
@@ -1146,14 +920,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   async function moreRadio(seed: RadioSeed) {
     const queued = [...radioHistoryRef.current, ...tracksRef.current].slice(-RADIO_REMEMBERS);
-    const excludeSet = new Set<string>();
-    const skipSet = new Set<string>();
-    for (const track of queued) {
-      if (track.songId) excludeSet.add(track.songId);
-      skipSet.add(track.trackId);
-    }
-    const exclude = [...excludeSet];
-    const skipTracks = [...skipSet];
+    const { exclude, skipTracks } = radioExclusions(queued);
     const songs = await radioBatch(seed, exclude, { continuing: true, skipTracks });
     if (songs.length > 0) return songs;
     const now = tracksRef.current[orderRef.current[positionRef.current]];
@@ -1216,12 +983,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   const nativeId = native?.id ?? null;
   const keepGoing = options.autoplay || radio !== null;
-  const tellAutoplay = useRef(tellNative);
-  tellAutoplay.current = tellNative;
 
   useEffect(() => {
-    if (nativeId) tellAutoplay.current({ do: "autoplay", on: keepGoing });
-  }, [nativeId, keepGoing]);
+    if (nativeId) tellNative({ do: "autoplay", on: keepGoing });
+  }, [nativeId, keepGoing, tellNative]);
 
   function playNext(track: PlayerTrack) {
     enqueue(track, true);
@@ -1503,59 +1268,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (!onlyHost()) move(from, to);
   };
 
-  async function saveQueuePlaylist(name: string, list: PlayerTrack[]): Promise<QueueSaveResult> {
-    const response = await fetch("/api/music/queue-playlist", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name,
-        tracks: list.map(({ trackId, title, artist, songId }) => ({
-          trackId,
-          title,
-          artist,
-          ...(songId ? { songId } : {}),
-        })),
-      }),
-    });
-    const answer = (await response.json().catch(() => null)) as (QueueSaveResult & { error?: string }) | null;
-    if (!response.ok || !answer) throw new Error(answer?.error ?? "Navidrome didn't answer");
-    return answer;
-  }
-
-  function saveNativeQueue(name: string): Promise<QueueSaveResult> {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    return new Promise((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        window.removeEventListener("soundscape-queue-saved", onSaved);
-      };
-      const timer = setTimeout(() => {
-        cleanup();
-        reject(new Error("Timed out saving playlist"));
-      }, 30_000);
-      const onSaved = (event: Event) => {
-        const detail = (event as CustomEvent<Record<string, unknown> | undefined>).detail;
-        if (!detail || detail.id !== id) return;
-        cleanup();
-        if (detail.ok === true) {
-          resolve({
-            name: typeof detail.name === "string" ? detail.name : name,
-            saved: typeof detail.saved === "number" ? detail.saved : 0,
-            total: typeof detail.total === "number" ? detail.total : 0,
-            missing: typeof detail.missing === "number" ? detail.missing : 0,
-          });
-        } else {
-          reject(new Error(typeof detail.error === "string" ? detail.error : "Could not save playlist"));
-        }
-      };
-      window.addEventListener("soundscape-queue-saved", onSaved);
-      if (!tellNative({ do: "savequeue", id, name })) {
-        cleanup();
-        reject(new Error("The built-in player can't be reached."));
-      }
-    });
-  }
-
   skip.current = {
     next: nextGuarded,
     previous: previousGuarded,
@@ -1617,26 +1329,22 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const elsewhere = link.devices.find((device) => device.state.playing) ?? null;
   const hasNext = position + 1 < queue.length || (repeat === "all" && queue.length > 1);
   const hasTheaterTrack = current !== null || Boolean(followed?.state.track);
-
-  useEffect(() => {
-    if (!hasTheaterTrack) setShowTheater(false);
-  }, [hasTheaterTrack]);
-
-  useEffect(() => {
-    if (showTheater && !followed && current) setTheaterMounted(true);
-    else if (!current || followed) setTheaterMounted(false);
-  }, [showTheater, followed, current]);
-
-  function togglePanel(panel: "queue" | "lyrics" | "devices" | "theater") {
-    if (panel === "lyrics" && showTheaterRef.current) {
-      setTheaterLyrics((open) => !open);
-      return;
-    }
-    setShowQueue((open) => (panel === "queue" ? !open : false));
-    setShowLyrics((open) => (panel === "lyrics" ? !open : false));
-    setShowDevices((open) => (panel === "devices" ? !open : false));
-    setShowTheater((open) => (panel === "theater" ? !open : false));
-  }
+  const {
+    showQueue,
+    setShowQueue,
+    showLyrics,
+    setShowLyrics,
+    showDevices,
+    setShowDevices,
+    showTheater,
+    setShowTheater,
+    theaterMounted,
+    theaterLyrics,
+    toggleTheaterLyrics,
+    showShortcuts,
+    setShowShortcuts,
+    togglePanel,
+  } = usePlayerPanels(hasTheaterTrack, !followed && current !== null);
 
   function start(track: PlayerTrack, play = true, at = 0) {
     stopCrossfade();
@@ -1652,11 +1360,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     listen.current = { full: false, heard: 0, last: null, counted: false };
     setError(null);
     describe(track, Boolean(track.songId));
-    if (at === 0) {
-      try {
-        localStorage.removeItem(TIME_KEY);
-      } catch {}
-    }
+    if (at === 0) forgetSavedTime();
     prepared.current = null;
     if (standbyRef.current) unload(standbyRef.current);
     audio.preload = play || at > 0 ? "auto" : "none";
@@ -1706,46 +1410,12 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function markSaved(track: PlayerTrack, savedTrackId: string, savedArtist?: string) {
-    const savedArtistId = artistIdFor(savedArtist ?? track.artist);
-    const savedArtistHref = savedArtistId ? `/artist/${encodeURIComponent(savedArtistId)}` : undefined;
-    const nextTracks = tracksRef.current.map((each) => {
-      const same = track.songId ? each.songId === track.songId : each.trackId === track.trackId;
-      if (!same || !each.newSong) return each;
-      const { newSong: _, ...rest } = each;
-      const refreshArtist =
-        savedArtistHref &&
-        (!each.artistHref || each.artistHref.startsWith("/music") || each.artistHref.includes("?name="));
-      const savedAlbumId = each.album ? albumIdFor(savedArtist ?? each.artist, each.album) : null;
-      const refreshAlbum =
-        savedAlbumId && (!each.albumHref || each.albumHref.startsWith("/music") || each.albumHref.includes("?"));
-      return {
-        ...rest,
-        trackId: savedTrackId,
-        ...(refreshArtist ? { artistHref: savedArtistHref } : {}),
-        ...(refreshAlbum ? { albumHref: `/album/${encodeURIComponent(savedAlbumId)}` } : {}),
-      };
-    });
+    const nextTracks = tracksRef.current.map((each) => savedTrack(track, each, savedTrackId, savedArtist));
     tracksRef.current = nextTracks;
     setTracks(nextTracks);
   }
 
-  function applyTrackInfo(
-    track: PlayerTrack,
-    info: { album?: string; albumHref?: string; cover?: string },
-  ): PlayerTrack | null {
-    const album = info.album && !track.album ? info.album : undefined;
-    const albumHref = info.albumHref && !track.albumHref ? info.albumHref : undefined;
-    const cover = info.cover && !track.cover ? info.cover : undefined;
-    if (!album && !albumHref && !cover) return null;
-    return {
-      ...track,
-      ...(album ? { album } : {}),
-      ...(albumHref ? { albumHref } : {}),
-      ...(cover ? { cover } : {}),
-    };
-  }
-
-  function withTrackInfo(track: PlayerTrack, info: { album?: string; albumHref?: string; cover?: string }) {
+  function withTrackInfo(track: PlayerTrack, info: TrackInfo) {
     const updated = applyTrackInfo(track, info);
     let changed = false;
     const nextTracks = tracksRef.current.map((each) => {
@@ -1836,7 +1506,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
               onQueue={() => togglePanel("queue")}
               onLyrics={() => togglePanel("lyrics")}
               onTheater={() => togglePanel("theater")}
-              onToggleTheaterLyrics={() => setTheaterLyrics((open) => !open)}
+              onToggleTheaterLyrics={toggleTheaterLyrics}
               showDevices={showDevices}
               onDevices={() => togglePanel("devices")}
               canLove={username !== null}
@@ -1888,7 +1558,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
                   ? (name) => {
                       const track = followed.state.track;
                       const view = window as Window & { soundscapeNativeQueueSave?: boolean };
-                      if (here && view.soundscapeNativeQueueSave) return saveNativeQueue(name);
+                      if (here && view.soundscapeNativeQueueSave) return saveNativeQueue(name, tellNative);
                       return track
                         ? saveQueuePlaylist(name, [remoteTrack(track), ...followed.state.upNext])
                         : Promise.reject(new Error("Nothing is playing"));
@@ -1925,7 +1595,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
               }}
               onClose={() => setShowTheater(false)}
               showLyrics={theaterLyrics}
-              onToggleLyrics={() => setTheaterLyrics((open) => !open)}
+              onToggleLyrics={toggleTheaterLyrics}
               canLove={username !== null}
               visualizer={
                 <PlayerVisualizer audio={audioRef} paused={!showTheater} className="theater-visualizer" dotLift={24} />
