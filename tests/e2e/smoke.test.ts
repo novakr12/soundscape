@@ -364,7 +364,10 @@ describe("smoke test", () => {
       const finder = phone.getByRole("dialog", { name: "Find" });
       await finder.waitFor();
       await finder.getByRole("combobox").fill("Smoke Song");
-      await finder.getByRole("option", { name: /Smoke Song.*Song/ }).waitFor({ timeout: 15_000 });
+      await finder
+        .getByRole("option", { name: /Smoke Song.*Song/ })
+        .first()
+        .waitFor({ timeout: 15_000 });
 
       const optionBox = await phone.evaluate(() => {
         const option = [...document.querySelectorAll('.finder-results [role="option"]')].find((el) =>
