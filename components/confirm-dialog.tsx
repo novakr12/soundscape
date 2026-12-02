@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { registerOverlayCloser } from "@/lib/app-bridge";
 
 type Request = {
   title: string;
@@ -26,7 +27,14 @@ function ConfirmDialog({ request, onClose }: { request: Request; onClose: (answe
       }
     };
     window.addEventListener("keydown", pressed);
-    return () => window.removeEventListener("keydown", pressed);
+    const stopOverlay = registerOverlayCloser(() => {
+      closeRef.current(false);
+      return true;
+    });
+    return () => {
+      stopOverlay();
+      window.removeEventListener("keydown", pressed);
+    };
   }, []);
 
   return (

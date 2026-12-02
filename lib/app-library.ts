@@ -3,7 +3,9 @@ import { navidromeCover, toMusicSongs } from "./music";
 import { getNavidrome, isSongId, type Navidrome } from "./navidrome";
 import {
   type AlbumOrder,
+  findNavidromeAlbum,
   getAlbumCards,
+  getAllAlbumCards,
   getNavidromeAlbum,
   getPlaylistSongs,
   getPlaylists,
@@ -78,7 +80,10 @@ async function songsOf(songs: NavidromeSong[]): Promise<LibrarySong[]> {
 async function pageFor(server: Navidrome, node: LibraryNode): Promise<Omit<LibraryPage, "connected"> | null> {
   if (node.kind === "root") return { title: "Soundscape", items: ROOT };
   if (node.kind === "albums") {
-    const albums = await getAlbumCards(server, node.order, MOST_ALBUMS);
+    const albums =
+      node.order === "album"
+        ? await getAllAlbumCards(server, "album")
+        : await getAlbumCards(server, node.order, MOST_ALBUMS);
     return {
       title: ALBUM_TITLES[node.order],
       items: albums.map((album) =>
@@ -126,4 +131,11 @@ export async function librarySearch(userId: string, query: string): Promise<Libr
   if (!server) return { connected: false, title: query, items: [] };
   const songs = await searchLibrarySongs(server, query, SEARCH_SIZE);
   return { connected: true, title: query, items: await songsOf(songs) };
+}
+
+export async function libraryAlbum(userId: string, artist: string, title: string): Promise<LibraryPage | null> {
+  const server = await getNavidrome(userId);
+  if (!server) return { connected: false, title, items: [] };
+  const album = await findNavidromeAlbum(server, artist, title);
+  return album ? { connected: true, title: album.name, items: await songsOf(album.songs) } : null;
 }

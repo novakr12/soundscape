@@ -46,6 +46,19 @@ function count(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+export function parseTrackNumber(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const head = trimmed.split("/")[0]?.trim() ?? "";
+  if (!/^\d+$/.test(head)) return undefined;
+  const parsed = Number.parseInt(head, 10);
+  return parsed > 0 ? parsed : undefined;
+}
+
 function toSong(raw: RawSong): NavidromeSong | null {
   const id = typeof raw.id === "string" ? raw.id : null;
   const title = text(raw.title);
@@ -62,8 +75,8 @@ function toSong(raw: RawSong): NavidromeSong | null {
     albumId,
     duration: count(raw.duration),
     coverArt: coverArt && isSongId(coverArt) ? coverArt : undefined,
-    track: count(raw.track),
-    disc: count(raw.discNumber),
+    track: parseTrackNumber(raw.track),
+    disc: parseTrackNumber(raw.discNumber),
     gain: fromReplayGain(raw.replayGain),
     genre: text(raw.genre),
   };
@@ -194,10 +207,15 @@ export type AlbumSummary = { id: string; name: string; artist: string };
 
 export type AlbumCard = AlbumSummary & { coverArt?: string };
 
-export async function getAlbumCards(server: Navidrome, order: AlbumOrder, size: number): Promise<AlbumCard[]> {
+export async function getAlbumCards(
+  server: Navidrome,
+  order: AlbumOrder,
+  size: number,
+  offset = 0,
+): Promise<AlbumCard[]> {
   const result = await call<{
     albumList2?: { album?: { id?: unknown; name?: unknown; artist?: unknown; coverArt?: unknown }[] };
-  }>(server, "getAlbumList2", [...ALBUM_LISTS[order], ["size", String(size)], ["offset", "0"]]);
+  }>(server, "getAlbumList2", [...ALBUM_LISTS[order], ["size", String(size)], ["offset", String(offset)]]);
   return (result.albumList2?.album ?? []).flatMap((album) => {
     const name = text(album.name);
     if (typeof album.id !== "string" || !isSongId(album.id) || !name) return [];
@@ -211,6 +229,38 @@ export async function getAlbumCards(server: Navidrome, order: AlbumOrder, size: 
       },
     ];
   });
+}
+
+export function dedupeAlbumCards(batches: AlbumCard[][]): AlbumCard[] {
+  const seen = new Set<string>();
+  const out: AlbumCard[] = [];
+  for (const batch of batches) {
+    for (const album of batch) {
+      if (seen.has(album.id)) continue;
+      seen.add(album.id);
+      out.push(album);
+    }
+  }
+  return out;
+}
+
+const ALBUMS_BATCH = 500;
+const MOST_ALBUM_BATCHES = 20;
+
+export async function getAllAlbumCards(
+  server: Navidrome,
+  order: AlbumOrder,
+  options?: { batchSize?: number; maxBatches?: number },
+): Promise<AlbumCard[]> {
+  const batchSize = options?.batchSize ?? ALBUMS_BATCH;
+  const maxBatches = options?.maxBatches ?? MOST_ALBUM_BATCHES;
+  const batches: AlbumCard[][] = [];
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const found = await getAlbumCards(server, order, batchSize, batch * batchSize);
+    batches.push(found);
+    if (found.length < batchSize) break;
+  }
+  return dedupeAlbumCards(batches);
 }
 
 export async function getAlbumSummaries(server: Navidrome, offset: number, size: number): Promise<AlbumSummary[]> {
@@ -227,8 +277,17 @@ export async function getAlbumSummaries(server: Navidrome, offset: number, size:
   });
 }
 
-function byDiscAndTrack(a: NavidromeSong, b: NavidromeSong) {
-  return (a.disc ?? 1) - (b.disc ?? 1) || (a.track ?? 0) - (b.track ?? 0);
+export function byDiscAndTrack(
+  a: { disc?: number; track?: number; title: string },
+  b: { disc?: number; track?: number; title: string },
+) {
+  const discA = a.disc && a.disc > 0 ? a.disc : 1;
+  const discB = b.disc && b.disc > 0 ? b.disc : 1;
+  if (discA !== discB) return discA - discB;
+  const trackA = a.track && a.track > 0 ? a.track : Number.POSITIVE_INFINITY;
+  const trackB = b.track && b.track > 0 ? b.track : Number.POSITIVE_INFINITY;
+  if (trackA !== trackB) return trackA - trackB;
+  return a.title.localeCompare(b.title);
 }
 
 export async function getNavidromeAlbum(server: Navidrome, albumId: string) {

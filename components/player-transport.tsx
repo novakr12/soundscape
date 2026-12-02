@@ -1,7 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { nativePort } from "@/lib/app-bridge";
+import { BRIDGE_EVENTS, nativePort } from "@/lib/app-bridge";
 import { songLength } from "@/lib/play-queue";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
 import {
@@ -224,19 +224,19 @@ function watchApp(options: PlayerOptions, paint: (levels: number[]) => void) {
     levels = shapeSpectrum(sent, levels, options.visualizerBars, options.visualizerBounce);
     paint(levels);
   };
-  const port = nativePort(window as Window & { soundscapeNative?: unknown });
+  const port = nativePort(window);
   const ask = (on: boolean) => {
     try {
       port?.postMessage(JSON.stringify({ do: "visualizer", on }));
     } catch {}
   };
-  window.addEventListener("soundscape-spectrum", onLevels);
-  window.addEventListener("soundscape-spectrum-bins", onBins);
+  window.addEventListener(BRIDGE_EVENTS.spectrum, onLevels);
+  window.addEventListener(BRIDGE_EVENTS.spectrumBins, onBins);
   appWatchers++;
   if (appWatchers === 1) ask(true);
   return () => {
-    window.removeEventListener("soundscape-spectrum", onLevels);
-    window.removeEventListener("soundscape-spectrum-bins", onBins);
+    window.removeEventListener(BRIDGE_EVENTS.spectrum, onLevels);
+    window.removeEventListener(BRIDGE_EVENTS.spectrumBins, onBins);
     appWatchers = Math.max(0, appWatchers - 1);
     if (appWatchers === 0) ask(false);
   };

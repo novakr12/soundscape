@@ -15,7 +15,6 @@ import {
   wantsRemote,
 } from "@/lib/app-bridge";
 import { type Device, type DeviceCommand, type DeviceState, MOST_UP_NEXT, timeNow } from "@/lib/devices";
-import { HAND_BACK_STEP_MS, HAND_BACK_WITHIN_MS, handBackStep, phoneTime } from "@/lib/hand-back";
 import { gainLevel, playingAnAlbum } from "@/lib/levelling";
 import {
   compactTracks,
@@ -35,7 +34,6 @@ import {
   shuffleAll,
   songLength,
   startingWith,
-  trimPlayed,
   unshuffle,
 } from "@/lib/play-queue";
 import {
@@ -45,7 +43,6 @@ import {
   handed,
   idleState,
   type PlayerTrack,
-  radioExclusions,
   remoteTrack,
   savedTrack,
   sourceFor,
@@ -59,15 +56,18 @@ import NowPlayingTheater from "./now-playing-theater";
 import { PlayerBar, QueuePanel } from "./player-bar";
 import { NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from "./player-icons";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
-import { announceNowPlaying, countPlay, radioBatch, saveNativeQueue, saveQueuePlaylist } from "./player-requests";
+import { announceNowPlaying, countPlay, saveNativeQueue, saveQueuePlaylist } from "./player-requests";
 import { PlayerVisualizer, PlayPauseButton, SeekBar } from "./player-transport";
 import RemoteBar from "./remote-bar";
 import ShortcutsDialog from "./shortcuts-dialog";
 import SleepTimer, { type Sleep } from "./sleep-timer";
+import { type AudioDeckCallbacks, unloadAudio, useAudioDeck } from "./use-audio-deck";
+import { useHandBack } from "./use-hand-back";
 import { useMediaSession } from "./use-media-session";
 import { useNativePort } from "./use-native-port";
 import { usePlayerOptions } from "./use-player-options";
 import { usePlayerPanels } from "./use-player-panels";
+import { useRadio } from "./use-radio";
 import { forgetSavedTime, savedPlayMode, savePlayMode, takeSavedQueue, useSavedQueue } from "./use-saved-queue";
 import VolumeControl from "./volume-control";
 
@@ -95,21 +95,8 @@ type PlayerContextValue = {
   party: PartyControls;
 };
 
-const RADIO_REFILL_AT = 3;
-const RADIO_REMEMBERS = 500;
-const RADIO_RETRY_MS = 20_000;
-const FADE_OUT_MS = 10_000;
-const FADE_STEPS = 40;
-const FADE_TICK_MS = 100;
-
 const RESTART_AFTER_SECONDS = 3;
-const SKIP_BROKEN_AFTER_MS = 1500;
-const GIVE_UP_LOADING_AFTER_MS = 12_000;
-const PREPARE_NEXT_SECONDS = 10;
-const WATCH_END_SECONDS = 1.5;
-const START_NEXT_EARLY_MS = 13;
 const ANNOUNCE_AGAIN_AFTER_MS = 60_000;
-const CLOSE_TO_END_SECONDS = 0.25;
 const HAND_BACK_BEFORE = 50;
 const MOST_HANDED = 500;
 
@@ -135,22 +122,8 @@ export function useCurrentTrackId() {
   return useContext(PlayerTrackIdContext);
 }
 
-function unload(audio: HTMLAudioElement) {
-  audio.pause();
-  audio.preload = "none";
-  audio.removeAttribute("src");
-  audio.load();
-}
-
 export function PlayerProvider({ children, username }: { children: React.ReactNode; username: string | null }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const standbyRef = useRef<HTMLAudioElement | null>(null);
-  const holderRef = useRef<HTMLDivElement>(null);
-  const prepared = useRef<string | null>(null);
-  const early = useRef<number | null>(null);
   const announced = useRef({ id: 0, at: 0 });
-  const [active, setActive] = useState<HTMLAudioElement | null>(null);
-  const activeAudio = useMemo(() => ({ current: active }), [active]);
   const [tracks, setTracks] = useState<PlayerTrack[]>([]);
   const [order, setOrder] = useState<number[]>([]);
   const [position, setPosition] = useState(0);
@@ -159,15 +132,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const queue = useMemo(() => order.map((index) => tracks[index]), [order, tracks]);
   const current = queue[position] ?? null;
   const { options, optionsRef } = usePlayerOptions();
-  const [radio, setRadio] = useState<RadioSeed | null>(null);
-  const radioLoading = useRef(false);
-  const gaveUpOn = useRef<string | null>(null);
-  const radioNow = useRef<RadioSeed | null>(null);
-  const radioHistoryRef = useRef<Array<{ trackId: string; songId?: string }>>([]);
-  radioNow.current = radio;
   const [sleep, setSleep] = useState<Sleep>(null);
-  const [fadeIn, setFadeIn] = useState(1);
-  const fading = useRef(false);
   const sleepRef = useRef<Sleep>(null);
   const level = options.levelling ? gainLevel(current?.gain, playingAnAlbum(queue, position)) : 1;
   const tracksRef = useRef<PlayerTrack[]>([]);
@@ -196,25 +161,57 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const autoplay = useRef(false);
   const listen = useRef({ full: false, heard: 0, last: null as number | null, counted: false });
   const pendingTime = useRef(0);
-  const handing = useRef<{
-    audio: HTMLAudioElement;
-    time: number;
-    at: number;
-    started: number;
-    settledSince: number | null;
-    timer: ReturnType<typeof setInterval>;
-  } | null>(null);
-  const crossfadeTimer = useRef<{ timer: ReturnType<typeof setInterval>; old: HTMLAudioElement } | null>(null);
-  const sleepFadeTimer = useRef<{
-    timer: ReturnType<typeof setInterval>;
-    audio: HTMLAudioElement;
-    from: number;
-  } | null>(null);
-  const earlyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const skipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const radioRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blocked = useRef(false);
   const currentTrack = () => tracksRef.current[orderRef.current[positionRef.current]] ?? null;
+  const deckCallbacks = useRef<AudioDeckCallbacks>({
+    onListened: () => {},
+    onSeeking: () => {},
+    onPlay: () => {},
+    onEnded: () => {},
+    onFailed: () => {},
+    onNext: () => {},
+    onFinishEarly: () => {},
+    onClearSleep: () => {},
+    onHandOver: () => {},
+  });
+
+  const {
+    audioRef,
+    standbyRef,
+    holderRef,
+    prepared,
+    active,
+    activeAudio,
+    fadeIn,
+    audioElement,
+    lengthOf,
+    prepareNext,
+    clearTrackTimers,
+    stopCrossfade,
+    stopSleepFade,
+    handOver,
+    startCrossfade,
+    finishEarly,
+    startNextOnTime,
+    fallAsleep,
+    watchLoading,
+    scheduleSkip,
+  } = useAudioDeck({
+    tracksRef,
+    orderRef,
+    positionRef,
+    repeatRef,
+    optionsRef,
+    sleepRef,
+    playing,
+    fellBack,
+    autoplay,
+    blocked,
+    callbacksRef: deckCallbacks,
+  });
+
+  const { handing, quietly, endHandBack } = useHandBack(audioRef, pendingTime);
+
   const actions = useRef<Actions>(null as unknown as Actions);
   const steady = useMemo<Actions>(
     () => ({
@@ -233,7 +230,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     }),
     [],
   );
-  const blocked = useRef(false);
   const local = useRef<LocalPlayer>({ state: () => idleState(), obey: () => {} });
   const link = useDeviceLink(local, username);
   const [following, setFollowing] = useState<string | null>(null);
@@ -283,78 +279,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     return link.send(device.id, command);
   }
 
-  function bind(element: HTMLAudioElement) {
-    const mine = () => element === audioRef.current;
-    const session = "mediaSession" in navigator ? navigator.mediaSession : null;
-    element.addEventListener("timeupdate", () => {
-      if (mine()) skip.current.listened();
-    });
-    element.addEventListener("seeking", () => {
-      if (mine()) listen.current.last = null;
-    });
-    element.addEventListener("play", () => {
-      if (!mine()) return;
-      autoplay.current = true;
-      blocked.current = false;
-      if (session) session.playbackState = "playing";
-      skip.current.announce();
-    });
-    element.addEventListener("pause", () => {
-      if (mine() && session) session.playbackState = "paused";
-    });
-    element.addEventListener("ended", () => {
-      if (!mine()) return;
-      if (session) session.playbackState = "paused";
-      skip.current.ended();
-    });
-    element.addEventListener("error", () => {
-      if (mine()) skip.current.failed();
-      else prepared.current = null;
-    });
-  }
-
-  function audioElement() {
-    if (audioRef.current) return audioRef.current;
-    const holder = holderRef.current;
-    if (!holder) return null;
-    const first = document.createElement("audio");
-    const second = document.createElement("audio");
-    first.preload = "none";
-    second.preload = "none";
-    bind(first);
-    bind(second);
-    holder.appendChild(first);
-    audioRef.current = first;
-    standbyRef.current = second;
-    setActive(first);
-    return first;
-  }
-
   useMediaSession(audioRef, active, currentTrack, skip);
-
-  useEffect(
-    () => () => {
-      if (crossfadeTimer.current) {
-        clearInterval(crossfadeTimer.current.timer);
-        crossfadeTimer.current = null;
-      }
-      if (sleepFadeTimer.current) {
-        clearInterval(sleepFadeTimer.current.timer);
-        sleepFadeTimer.current = null;
-      }
-      if (handing.current) {
-        clearInterval(handing.current.timer);
-        handing.current = null;
-      }
-      if (earlyTimer.current) clearTimeout(earlyTimer.current);
-      if (loadTimer.current) clearTimeout(loadTimer.current);
-      if (skipTimer.current) clearTimeout(skipTimer.current);
-      if (radioRetryTimer.current) clearTimeout(radioRetryTimer.current);
-      if (audioRef.current) unload(audioRef.current);
-      if (standbyRef.current) unload(standbyRef.current);
-    },
-    [],
-  );
 
   function announce() {
     const audio = audioRef.current;
@@ -455,7 +380,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     return () => {
       delete window.soundscapePlayer;
     };
-  }, [optionsRef]);
+  }, [audioRef, handing, optionsRef]);
 
   useEffect(() => {
     if (sleep?.kind !== "time") return;
@@ -504,149 +429,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     start(tracksRef.current[orderRef.current[index]]);
   }
 
-  function preparedKey(index: number) {
-    const track = tracksRef.current[orderRef.current[index]];
-    return track ? `${index}|${track.trackId}|${track.songId ?? ""}|${sourceFor(track)}` : null;
-  }
-
-  function lengthOf(audio: HTMLAudioElement | null | undefined) {
-    const track = tracksRef.current[orderRef.current[positionRef.current]];
-    return songLength(audio?.duration ?? Number.NaN, track?.duration);
-  }
-
-  function prepareNext() {
-    const audio = audioRef.current;
-    const standby = standbyRef.current;
-    const length = lengthOf(audio);
-    if (!audio || !standby || fading.current || repeatRef.current === "one" || !Number.isFinite(length)) return;
-    if (length - audio.currentTime > PREPARE_NEXT_SECONDS) return;
-    const index = nextPosition(positionRef.current, orderRef.current.length, repeatRef.current);
-    if (index === null || index === positionRef.current) return;
-    const key = preparedKey(index);
-    if (!key || key === prepared.current) return;
-    prepared.current = key;
-    standby.preload = "auto";
-    standby.src = sourceFor(tracksRef.current[orderRef.current[index]]);
-    standby.load();
-  }
-
-  function clearTrackTimers() {
-    if (earlyTimer.current) {
-      clearTimeout(earlyTimer.current);
-      earlyTimer.current = null;
-    }
-    early.current = null;
-    if (loadTimer.current) {
-      clearTimeout(loadTimer.current);
-      loadTimer.current = null;
-    }
-    if (skipTimer.current) {
-      clearTimeout(skipTimer.current);
-      skipTimer.current = null;
-    }
-  }
-
-  function stopCrossfade() {
-    const activeFade = crossfadeTimer.current;
-    if (!activeFade) return;
-    clearInterval(activeFade.timer);
-    crossfadeTimer.current = null;
-    fading.current = false;
-    setFadeIn(1);
-    if (activeFade.old === standbyRef.current) {
-      activeFade.old.remove();
-      unload(activeFade.old);
-    }
-  }
-
-  function stopSleepFade(restore = true) {
-    const activeSleep = sleepFadeTimer.current;
-    if (!activeSleep) return;
-    clearInterval(activeSleep.timer);
-    sleepFadeTimer.current = null;
-    if (restore) activeSleep.audio.volume = activeSleep.from;
-  }
-
-  function handOver(index: number, fadeSeconds = 0) {
-    const old = audioRef.current;
-    const standby = standbyRef.current;
-    const key = preparedKey(index);
-    if (!old || !standby || !key || key !== prepared.current) return false;
-    if (standby.error || standby.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return false;
-    clearTrackTimers();
-    stopSleepFade();
-    const track = tracksRef.current[orderRef.current[index]];
-    prepared.current = null;
-    standby.volume = fadeSeconds > 0 ? 0 : old.volume;
-    standby.muted = old.muted;
-    standby.currentTime = 0;
-    audioRef.current = standby;
-    standbyRef.current = old;
-    if (fadeSeconds > 0) old.before(standby);
-    else old.replaceWith(standby);
-    standby.play().catch(() => {});
-    if (fadeSeconds > 0) crossfade(old, fadeSeconds);
-    else unload(old);
-    setActive(standby);
-    arrange(tracksRef.current, orderRef.current, index);
-    const id = ++playing.current;
-    fellBack.current = false;
-    autoplay.current = true;
-    pendingTime.current = 0;
-    listen.current = { full: false, heard: 0, last: null, counted: false };
-    setError(null);
-    describe(track, Boolean(track.songId));
-    learn(track, id);
-    return true;
-  }
-
-  function crossfade(old: HTMLAudioElement, seconds: number) {
-    stopCrossfade();
-    const from = old.volume;
-    const began = performance.now();
-    fading.current = true;
-    setFadeIn(0);
-    const timer = setInterval(() => {
-      if (old !== standbyRef.current) {
-        clearInterval(timer);
-        if (crossfadeTimer.current?.timer === timer) crossfadeTimer.current = null;
-        fading.current = false;
-        setFadeIn(1);
-        return;
-      }
-      const done = Math.min(1, (performance.now() - began) / (seconds * 1000));
-      old.volume = from * (1 - done);
-      setFadeIn(done);
-      if (done < 1) return;
-      clearInterval(timer);
-      if (crossfadeTimer.current?.timer === timer) crossfadeTimer.current = null;
-      fading.current = false;
-      old.remove();
-      unload(old);
-    }, FADE_TICK_MS);
-    crossfadeTimer.current = { timer, old };
-  }
-
-  function crossfadeSeconds(index: number) {
-    const seconds = optionsRef.current.crossfade;
-    if (seconds <= 0 || repeatRef.current === "one") return 0;
-    const here = currentTrack();
-    const next = tracksRef.current[orderRef.current[index]];
-    return here && next && playingAnAlbum([here, next], 0) ? 0 : seconds;
-  }
-
-  function startCrossfade() {
-    const audio = audioRef.current;
-    if (!audio || audio.paused || fading.current || !prepared.current) return;
-    if (sleepRef.current?.kind === "song" || !Number.isFinite(lengthOf(audio))) return;
-    const index = nextPosition(positionRef.current, orderRef.current.length, repeatRef.current);
-    if (index === null || index === positionRef.current) return;
-    const seconds = crossfadeSeconds(index);
-    if (seconds <= 0 || lengthOf(audio) < seconds * 3) return;
-    if ((lengthOf(audio) - audio.currentTime) / audio.playbackRate > seconds) return;
-    handOver(index, seconds);
-  }
-
   function begin(list: PlayerTrack[], order: number[], index: number) {
     const target = away.current.device;
     if (!target) {
@@ -668,19 +450,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       arrange(list, order, index);
       start(list[order[index]]);
     });
-  }
-
-  function clearRadioRetry() {
-    if (radioRetryTimer.current) {
-      clearTimeout(radioRetryTimer.current);
-      radioRetryTimer.current = null;
-    }
-  }
-
-  function stopRadio() {
-    clearRadioRetry();
-    radioHistoryRef.current = [];
-    setRadio(null);
   }
 
   function play(track: PlayerTrack) {
@@ -724,34 +493,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   function listenAfresh() {
     listen.current = { full: listen.current.full, heard: 0, last: null, counted: false };
-  }
-
-  function finishEarly(id: number) {
-    earlyTimer.current = null;
-    const audio = audioRef.current;
-    if (id !== playing.current || !audio || audio.paused) {
-      early.current = null;
-      return;
-    }
-    if ((lengthOf(audio) - audio.currentTime) / audio.playbackRate > CLOSE_TO_END_SECONDS) {
-      early.current = null;
-      return;
-    }
-    const index = nextPosition(positionRef.current, orderRef.current.length, repeatRef.current);
-    if (index !== null) handOver(index);
-  }
-
-  function startNextOnTime() {
-    const audio = audioRef.current;
-    if (!audio || audio.paused || !prepared.current || repeatRef.current === "one") return;
-    if (sleepRef.current?.kind === "song") return;
-    if (!Number.isFinite(lengthOf(audio)) || audio.playbackRate <= 0) return;
-    const left = (lengthOf(audio) - audio.currentTime) / audio.playbackRate;
-    const id = playing.current;
-    if (left > WATCH_END_SECONDS || early.current === id) return;
-    early.current = id;
-    if (earlyTimer.current) clearTimeout(earlyTimer.current);
-    earlyTimer.current = setTimeout(() => skip.current.finish(id), Math.max(0, left * 1000 - START_NEXT_EARLY_MS));
   }
 
   function listened() {
@@ -799,26 +540,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     stopSleepFade();
     sleepRef.current = next;
     setSleep(next);
-  }
-
-  function fallAsleep() {
-    const audio = audioRef.current;
-    chooseSleep(null);
-    if (!audio || audio.paused) return;
-    const from = audio.volume;
-    let step = 0;
-    const timer = setInterval(() => {
-      step++;
-      if (audio !== audioRef.current || audio.paused || step >= FADE_STEPS) {
-        clearInterval(timer);
-        if (sleepFadeTimer.current?.timer === timer) sleepFadeTimer.current = null;
-        audio.pause();
-        audio.volume = from;
-        return;
-      }
-      audio.volume = from * (1 - step / FADE_STEPS);
-    }, FADE_OUT_MS / FADE_STEPS);
-    sleepFadeTimer.current = { timer, audio, from };
   }
 
   function previous() {
@@ -903,83 +624,25 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     arrange(nextTracks, nextOrder, positionRef.current);
   }
 
-  async function startRadio(seed: RadioSeed) {
-    try {
-      const songs = await radioBatch(seed, []);
-      if (songs.length === 0) return "None of these songs are in your Navidrome yet.";
+  const { radio, stopRadio, startRadio, refill } = useRadio({
+    tracksRef,
+    orderRef,
+    positionRef,
+    position,
+    orderLength: order.length,
+    queue,
+    repeat,
+    autoplayOption: options.autoplay,
+    hasAwayDevice: away.current.device !== null,
+    playAll,
+    onResetShuffle: () => {
       shuffleRef.current = false;
       setShuffle(false);
       remember();
-      playAll(songs);
-      setRadio(seed);
-      return null;
-    } catch (problem) {
-      return problem instanceof Error ? problem.message : "The radio couldn't start";
-    }
-  }
-
-  async function moreRadio(seed: RadioSeed) {
-    const queued = [...radioHistoryRef.current, ...tracksRef.current].slice(-RADIO_REMEMBERS);
-    const { exclude, skipTracks } = radioExclusions(queued);
-    const songs = await radioBatch(seed, exclude, { continuing: true, skipTracks });
-    if (songs.length > 0) return songs;
-    const now = tracksRef.current[orderRef.current[positionRef.current]];
-    if (!now) return songs;
-    return radioBatch({ trackId: now.trackId }, exclude, {
-      artist: now.artist,
-      title: now.title,
-      continuing: true,
-      skipTracks,
-    });
-  }
-
-  function refill(seed: RadioSeed) {
-    clearRadioRetry();
-    radioLoading.current = true;
-    moreRadio(seed)
-      .then((songs) => {
-        if (songs.length === 0) {
-          gaveUpOn.current = currentTrack()?.trackId ?? null;
-          return stopRadio();
-        }
-        gaveUpOn.current = null;
-        const from = tracksRef.current.length;
-        const trimmed = trimPlayed(
-          [...tracksRef.current, ...songs],
-          [...orderRef.current, ...songs.map((_, i) => from + i)],
-          positionRef.current,
-        );
-        if (trimmed.dropped.length > 0) {
-          radioHistoryRef.current = [
-            ...radioHistoryRef.current,
-            ...trimmed.dropped.map(({ trackId, songId }) => ({ trackId, ...(songId ? { songId } : {}) })),
-          ].slice(-RADIO_REMEMBERS);
-        }
-        arrange(trimmed.tracks, trimmed.order, trimmed.position);
-      })
-      .catch(() => {
-        clearRadioRetry();
-        radioRetryTimer.current = setTimeout(() => {
-          radioRetryTimer.current = null;
-          if (radioNow.current === seed && !radioLoading.current) skip.current.refill(seed);
-        }, RADIO_RETRY_MS);
-      })
-      .finally(() => {
-        radioLoading.current = false;
-      });
-  }
-
-  useEffect(() => {
-    if (away.current.device || radioLoading.current || order.length - position > RADIO_REFILL_AT) return;
-    if (radio) {
-      skip.current.refill(radio);
-      return;
-    }
-    const last = queue[position];
-    if (options.autoplay && last && repeat === "off" && gaveUpOn.current !== last.trackId) {
-      setRadio({ trackId: last.trackId });
-    }
-  }, [radio, position, order.length, options.autoplay, queue, repeat]);
+    },
+    arrange,
+    onRefillErrorSchedule: () => skip.current.refill,
+  });
 
   const nativeId = native?.id ?? null;
   const keepGoing = options.autoplay || radio !== null;
@@ -1042,65 +705,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     quietly(back);
     return true;
   };
-
-  function quietly(back: HandBack) {
-    endHandBack();
-    const audio = audioRef.current;
-    if (!audio || !back.playing || back.at === null) return;
-    audio.muted = true;
-    handing.current = {
-      audio,
-      time: back.time,
-      at: back.at,
-      started: Date.now(),
-      settledSince: null,
-      timer: setInterval(followHandBack, HAND_BACK_STEP_MS),
-    };
-  }
-
-  function followHandBack() {
-    const held = handing.current;
-    if (!held) return;
-    const audio = held.audio;
-    const now = Date.now();
-    if (audioRef.current !== audio) return endHandBack();
-    if (audio.paused || audio.readyState < 3 || pendingTime.current > 0) {
-      if (now - held.started > HAND_BACK_WITHIN_MS) endHandBack();
-      return;
-    }
-    const step = handBackStep({
-      expected: phoneTime(held.time, held.at, now),
-      current: audio.currentTime,
-      rate: audio.playbackRate,
-      settledFor: held.settledSince === null ? null : now - held.settledSince,
-      waited: now - held.started,
-    });
-    if (step.kind === "jump") {
-      audio.currentTime = step.to;
-      held.settledSince = null;
-    } else if (step.kind === "rate") {
-      audio.playbackRate = step.rate;
-      held.settledSince = null;
-    } else if (step.kind === "settle") {
-      if (audio.playbackRate !== 1) {
-        audio.playbackRate = 1;
-        held.settledSince = now;
-      } else if (held.settledSince === null) {
-        held.settledSince = now;
-      }
-    } else {
-      endHandBack();
-    }
-  }
-
-  function endHandBack() {
-    const held = handing.current;
-    if (!held) return;
-    clearInterval(held.timer);
-    handing.current = null;
-    held.audio.playbackRate = 1;
-    held.audio.muted = false;
-  }
 
   function noteBlocked(error: unknown) {
     if ((error as { name?: unknown } | null)?.name !== "NotAllowedError") return;
@@ -1268,6 +872,30 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (!onlyHost()) move(from, to);
   };
 
+  deckCallbacks.current = {
+    onListened: listened,
+    onSeeking: () => {
+      listen.current.last = null;
+    },
+    onPlay: announce,
+    onEnded: ended,
+    onFailed: failed,
+    onNext: next,
+    onFinishEarly: finishEarly,
+    onClearSleep: () => chooseSleep(null),
+    onHandOver: (track, index) => {
+      arrange(tracksRef.current, orderRef.current, index);
+      const id = ++playing.current;
+      fellBack.current = false;
+      autoplay.current = true;
+      pendingTime.current = 0;
+      listen.current = { full: false, heard: 0, last: null, counted: false };
+      setError(null);
+      describe(track, Boolean(track.songId));
+      learn(track, id);
+    },
+  };
+
   skip.current = {
     next: nextGuarded,
     previous: previousGuarded,
@@ -1362,7 +990,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     describe(track, Boolean(track.songId));
     if (at === 0) forgetSavedTime();
     prepared.current = null;
-    if (standbyRef.current) unload(standbyRef.current);
+    if (standbyRef.current) unloadAudio(standbyRef.current);
     audio.preload = play || at > 0 ? "auto" : "none";
     audio.src = sourceFor(track);
     pendingTime.current = at;
@@ -1432,19 +1060,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     return updated ?? track;
   }
 
-  function watchLoading(id: number) {
-    if (loadTimer.current) clearTimeout(loadTimer.current);
-    loadTimer.current = setTimeout(() => {
-      loadTimer.current = null;
-      const audio = audioRef.current;
-      if (!audio || id !== playing.current || audio.paused) return;
-      if (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return;
-      const before = fellBack.current;
-      skip.current.failed();
-      if (!before && fellBack.current && id === playing.current) watchLoading(id);
-    }, GIVE_UP_LOADING_AFTER_MS);
-  }
-
   function failed() {
     const audio = audioRef.current;
     const track = currentTrack();
@@ -1458,12 +1073,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     }
     setError("Can't play this song right now");
     if (!autoplay.current) return;
-    const id = playing.current;
-    if (skipTimer.current) clearTimeout(skipTimer.current);
-    skipTimer.current = setTimeout(() => {
-      skipTimer.current = null;
-      if (id === playing.current) next();
-    }, SKIP_BROKEN_AFTER_MS);
+    scheduleSkip(playing.current);
   }
 
   return (

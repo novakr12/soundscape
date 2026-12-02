@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { BRIDGE_EVENTS } from "@/lib/app-bridge";
 
 type HistoryState = { back?: boolean; forward?: boolean };
 
@@ -60,8 +61,8 @@ export default function AppNav() {
       return;
     }
     const ready = () => setInApp(Boolean(view.soundscapeDesktop));
-    view.addEventListener("soundscape-desktop-ready", ready);
-    return () => view.removeEventListener("soundscape-desktop-ready", ready);
+    view.addEventListener(BRIDGE_EVENTS.desktopReady, ready);
+    return () => view.removeEventListener(BRIDGE_EVENTS.desktopReady, ready);
   }, []);
 
   useEffect(() => {
@@ -88,8 +89,8 @@ export default function AppNav() {
     };
     readDesktop();
     const onHistory = (event: Event) => readDesktop((event as CustomEvent<HistoryState | undefined>).detail);
-    view.addEventListener("soundscape-desktop-history", onHistory);
-    return () => view.removeEventListener("soundscape-desktop-history", onHistory);
+    view.addEventListener(BRIDGE_EVENTS.desktopHistory, onHistory);
+    return () => view.removeEventListener(BRIDGE_EVENTS.desktopHistory, onHistory);
   }, [inApp]);
 
   useEffect(() => {

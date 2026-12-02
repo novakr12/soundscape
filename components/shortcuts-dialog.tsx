@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { registerOverlayCloser } from "@/lib/app-bridge";
 
 type Entry = {
   action: string;
@@ -111,7 +112,14 @@ export default function ShortcutsDialog({ open, onClose }: { open: boolean; onCl
       }
     };
     window.addEventListener("keydown", pressed);
-    return () => window.removeEventListener("keydown", pressed);
+    const stopOverlay = registerOverlayCloser(() => {
+      closeRef.current();
+      return true;
+    });
+    return () => {
+      stopOverlay();
+      window.removeEventListener("keydown", pressed);
+    };
   }, [open]);
 
   return (

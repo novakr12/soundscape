@@ -313,6 +313,87 @@ describe("smoke test", () => {
     await context.close();
   });
 
+  it("keeps mobile layout, settings selects, and quick finder usable at 360px", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 360, height: 780 },
+      hasTouch: true,
+      isMobile: true,
+      storageState: await page.context().storageState(),
+    });
+    const phone = await context.newPage();
+    try {
+      for (const path of ["/", "/music", "/settings", "/search?q=smoke"]) {
+        await phone.goto(`${BASE_URL}${path}`, { waitUntil: "domcontentloaded" });
+        await phone.locator("h1").first().waitFor({ timeout: 30_000 });
+        const overflow = await phone.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        }));
+        assert.ok(
+          overflow.scrollWidth <= overflow.innerWidth + 1,
+          `${path} overflowed at 360px: ${overflow.scrollWidth} > ${overflow.innerWidth}`,
+        );
+      }
+
+      await phone.goto(`${BASE_URL}/settings`, { waitUntil: "load" });
+      const selectLayouts = await phone.evaluate(() =>
+        [...document.querySelectorAll(".setting-select")].map((row) => {
+          const label = row.querySelector("label, span");
+          const select = row.querySelector("select");
+          if (!label || !select) return null;
+          const labelRect = label.getBoundingClientRect();
+          const selectRect = select.getBoundingClientRect();
+          return {
+            topDiff: Math.abs(labelRect.top - selectRect.top),
+            maxHeight: Math.max(labelRect.height, selectRect.height),
+            selectRight: selectRect.right,
+            innerWidth: window.innerWidth,
+          };
+        }),
+      );
+      for (const row of selectLayouts) {
+        if (!row) continue;
+        assert.ok(
+          row.topDiff < row.maxHeight,
+          `setting-select wrapped onto separate lines (${row.topDiff} >= ${row.maxHeight})`,
+        );
+        assert.ok(row.selectRight <= row.innerWidth + 1, `select spilled past viewport (${row.selectRight})`);
+      }
+
+      await phone.getByRole("button", { name: "Search" }).click();
+      const finder = phone.getByRole("dialog", { name: "Find" });
+      await finder.waitFor();
+      await finder.getByRole("combobox").fill("Smoke Song");
+      await finder.getByRole("option", { name: /Smoke Song.*Song/ }).waitFor({ timeout: 15_000 });
+
+      const optionBox = await phone.evaluate(() => {
+        const option = [...document.querySelectorAll('.finder-results [role="option"]')].find((el) =>
+          el.textContent?.includes("Smoke Song"),
+        );
+        const text = option?.querySelector(".finder-text")?.getBoundingClientRect();
+        const actions = option?.querySelector(".finder-actions")?.getBoundingClientRect();
+        return text && actions ? { text, actions } : null;
+      });
+      assert.ok(optionBox, "expected finder song option with .finder-text and .finder-actions");
+      assert.ok(optionBox.text.width >= 180, `finder title text too narrow: ${optionBox.text.width}`);
+      assert.ok(
+        optionBox.text.bottom <= optionBox.actions.top + 2 || optionBox.text.right <= optionBox.actions.left + 1,
+        "finder title text overlaps action buttons",
+      );
+
+      await finder.getByRole("button", { name: "Close finder" }).click();
+      await finder.waitFor({ state: "hidden" });
+
+      await phone.getByRole("button", { name: "Search" }).click();
+      await finder.waitFor();
+      const closedViaBridge = await phone.evaluate(() => window.soundscapePlayer?.closeOverlay() ?? false);
+      assert.equal(closedViaBridge, true);
+      await finder.waitFor({ state: "hidden" });
+    } finally {
+      await context.close();
+    }
+  });
+
   it("can be installed and shows a page when the server can't be reached", async () => {
     const context = await browser.newContext();
     const visitor = await context.newPage();

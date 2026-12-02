@@ -16,6 +16,9 @@ export type BridgeTrackInput = {
   title: string;
   artist: string;
   album?: string;
+  albumId?: string;
+  disc?: number;
+  trackNumber?: number;
   cover?: string;
   gain?: Gain;
   duration?: number;
@@ -27,6 +30,9 @@ export type BridgeTrack = {
   title: string;
   artist: string;
   album: string | null;
+  albumId?: string;
+  disc?: number;
+  trackNumber?: number;
   cover: string | null;
   duration: number | null;
   level: number;
@@ -44,6 +50,65 @@ export type HandBack = {
 
 export const BRIDGE_VERSION = 1;
 
+export const BRIDGE_EVENTS = {
+  spectrum: "soundscape-spectrum",
+  spectrumBins: "soundscape-spectrum-bins",
+  queueSaved: "soundscape-queue-saved",
+  fullscreen: "soundscape-fullscreen",
+  setVolume: "soundscape-set-volume",
+  toggleMute: "soundscape-toggle-mute",
+  stepVolume: "soundscape-step-volume",
+  desktopReady: "soundscape-desktop-ready",
+  desktopHistory: "soundscape-desktop-history",
+  openFinder: "soundscape-open-finder",
+  android: "soundscape-android",
+  appSettings: "soundscape-app-settings",
+} as const;
+
+export type SoundscapePlayerBridge = {
+  version: number;
+  native: boolean;
+  state: () => unknown;
+  command: (name: unknown, value?: unknown) => boolean;
+  handBack: (value: unknown) => boolean;
+  closeOverlay: () => boolean;
+};
+
+declare global {
+  interface Window {
+    soundscapePlayer?: SoundscapePlayerBridge;
+    soundscapeNative?: NativePort;
+    soundscapeNativeReport?: (value: unknown) => void;
+    soundscapeNativeFullscreen?: boolean;
+    soundscapeBridgeRemote?: boolean;
+    soundscapeCanvasCovers?: boolean;
+    soundscapeAppSettings?: unknown;
+    soundscapeAppCommands?: unknown[];
+  }
+}
+
+const overlayClosers: (() => boolean)[] = [];
+
+/** Registers a LIFO overlay close callback used by native back/dismiss bridges. */
+export function registerOverlayCloser(closer: () => boolean): () => void {
+  overlayClosers.push(closer);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    const at = overlayClosers.lastIndexOf(closer);
+    if (at >= 0) overlayClosers.splice(at, 1);
+  };
+}
+
+/** Invokes the most recently registered overlay closer that closes an active overlay. */
+export function closeTopOverlay(): boolean {
+  for (let i = overlayClosers.length - 1; i >= 0; i--) {
+    if (overlayClosers[i]()) return true;
+  }
+  return false;
+}
+
 export function bridgeTracks(inPlayOrder: BridgeTrackInput[], levelling: boolean): BridgeTrack[] {
   return inPlayOrder.map((track, at) => ({
     trackId: track.trackId,
@@ -51,6 +116,9 @@ export function bridgeTracks(inPlayOrder: BridgeTrackInput[], levelling: boolean
     title: track.title,
     artist: track.artist,
     album: track.album ?? null,
+    ...(track.albumId ? { albumId: track.albumId } : {}),
+    ...(track.disc ? { disc: track.disc } : {}),
+    ...(track.trackNumber ? { trackNumber: track.trackNumber } : {}),
     cover: track.cover ?? null,
     duration: typeof track.duration === "number" && track.duration > 0 ? track.duration : null,
     level: levelling ? gainLevel(track.gain, playingAnAlbum(inPlayOrder, at)) : 1,

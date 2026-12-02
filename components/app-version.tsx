@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BRIDGE_EVENTS } from "@/lib/app-bridge";
 import { ANDROID_EVENT, readAndroidApp } from "@/lib/app-downloads";
 import { APP_SETTINGS_EVENT, readAndroidPush, readAppPush } from "@/lib/app-settings";
 
@@ -49,8 +50,8 @@ export function useDesktopVersion() {
     const view = window as AppWindow;
     const update = () => setVersion(desktopVersion(view.soundscapeDesktopVersion));
     update();
-    window.addEventListener("soundscape-desktop-ready", update);
-    return () => window.removeEventListener("soundscape-desktop-ready", update);
+    window.addEventListener(BRIDGE_EVENTS.desktopReady, update);
+    return () => window.removeEventListener(BRIDGE_EVENTS.desktopReady, update);
   }, []);
   return version;
 }
@@ -80,11 +81,11 @@ export function FooterAppVersion() {
       settings = (event as CustomEvent<unknown>).detail ?? view.soundscapeAppSettings;
       update();
     };
-    window.addEventListener("soundscape-desktop-ready", onReady);
+    window.addEventListener(BRIDGE_EVENTS.desktopReady, onReady);
     window.addEventListener(ANDROID_EVENT, onAndroid);
     window.addEventListener(APP_SETTINGS_EVENT, onSettings);
     return () => {
-      window.removeEventListener("soundscape-desktop-ready", onReady);
+      window.removeEventListener(BRIDGE_EVENTS.desktopReady, onReady);
       window.removeEventListener(ANDROID_EVENT, onAndroid);
       window.removeEventListener(APP_SETTINGS_EVENT, onSettings);
     };

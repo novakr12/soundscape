@@ -612,6 +612,23 @@ describe("player", () => {
       );
     });
     assert.equal(await finder.isVisible(), false);
+
+    const previousViewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    try {
+      await page.setViewportSize({ width: 360, height: 780 });
+      const metrics = await page.evaluate(() => ({
+        songWidth: document.querySelector(".player .player-song")?.getBoundingClientRect().width ?? 0,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      assert.ok(metrics.songWidth >= 260, `player-song too narrow on 360px viewport: ${metrics.songWidth}`);
+      assert.ok(
+        metrics.scrollWidth <= metrics.innerWidth + 1,
+        `player bar overflowed on 360px viewport: ${metrics.scrollWidth} > ${metrics.innerWidth}`,
+      );
+    } finally {
+      await page.setViewportSize(previousViewport);
+    }
   });
 
   it("jumps to a page from the quick finder", async () => {

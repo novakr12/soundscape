@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { findLyrics } from "@/lib/lyrics";
-import { currentUserId } from "@/lib/session";
+import { sessionOrTokenUser } from "@/lib/token-auth";
 
 const LONGEST = 300;
 
@@ -10,7 +10,7 @@ function text(value: string | null) {
 }
 
 export async function GET(request: Request) {
-  const userId = await currentUserId();
+  const userId = await sessionOrTokenUser(request);
   if (!userId) return NextResponse.json({ error: "Log in to see lyrics" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const trackId = text(params.get("trackId"));

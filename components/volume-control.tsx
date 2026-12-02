@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { BRIDGE_EVENTS } from "@/lib/app-bridge";
 import { audioVolume, stepVolume, VOLUME_STEP } from "@/lib/volume";
 import { SpeakerIcon } from "./player-icons";
 
@@ -145,13 +146,13 @@ export default function VolumeControl({ audio, level }: { audio: RefObject<HTMLA
       setMuted(false);
       setPeekKey((n) => n + 1);
     };
-    window.addEventListener("soundscape-set-volume", change);
-    window.addEventListener("soundscape-toggle-mute", mute);
-    window.addEventListener("soundscape-step-volume", step);
+    window.addEventListener(BRIDGE_EVENTS.setVolume, change);
+    window.addEventListener(BRIDGE_EVENTS.toggleMute, mute);
+    window.addEventListener(BRIDGE_EVENTS.stepVolume, step);
     return () => {
-      window.removeEventListener("soundscape-set-volume", change);
-      window.removeEventListener("soundscape-toggle-mute", mute);
-      window.removeEventListener("soundscape-step-volume", step);
+      window.removeEventListener(BRIDGE_EVENTS.setVolume, change);
+      window.removeEventListener(BRIDGE_EVENTS.toggleMute, mute);
+      window.removeEventListener(BRIDGE_EVENTS.stepVolume, step);
     };
   }, [toggleMute]);
 

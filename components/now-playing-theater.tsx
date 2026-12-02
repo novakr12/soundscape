@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { extractAmbientColor } from "@/lib/ambient-color";
-import { nativePort } from "@/lib/app-bridge";
+import { BRIDGE_EVENTS, nativePort, registerOverlayCloser } from "@/lib/app-bridge";
 import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import { releaseCanvas } from "@/lib/cover-canvas";
 import { sizedCover } from "@/lib/cover-size";
@@ -196,9 +196,12 @@ export default function NowPlayingTheater({
       closeCallback.current();
     };
     window.addEventListener("keydown", onKeyDown);
+    const stopOverlay = registerOverlayCloser(() => {
+      closeCallback.current();
+      return true;
+    });
 
-    const view = window as Window & { soundscapeNativeFullscreen?: boolean };
-    const hasNative = view.soundscapeNativeFullscreen === true;
+    const hasNative = window.soundscapeNativeFullscreen === true;
     const hasDom =
       typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
     setCanFullscreen(hasNative || hasDom);
@@ -217,18 +220,19 @@ export default function NowPlayingTheater({
     syncReduced();
     reducedQuery?.addEventListener("change", syncReduced);
     document.addEventListener("fullscreenchange", onDomFullscreen);
-    window.addEventListener("soundscape-fullscreen", onNativeFullscreen);
+    window.addEventListener(BRIDGE_EVENTS.fullscreen, onNativeFullscreen);
 
     return () => {
       document.body.classList.remove("theater-open");
       window.removeEventListener("keydown", onKeyDown);
+      stopOverlay();
       reducedQuery?.removeEventListener("change", syncReduced);
       document.removeEventListener("fullscreenchange", onDomFullscreen);
-      window.removeEventListener("soundscape-fullscreen", onNativeFullscreen);
+      window.removeEventListener(BRIDGE_EVENTS.fullscreen, onNativeFullscreen);
       if (enteredFullscreenRef.current) {
         enteredFullscreenRef.current = false;
-        const port = nativePort(window as Window & { soundscapeNative?: unknown });
-        if (view.soundscapeNativeFullscreen && port) {
+        const port = nativePort(window);
+        if (window.soundscapeNativeFullscreen && port) {
           try {
             port.postMessage(JSON.stringify({ do: "fullscreen", on: false }));
           } catch {}

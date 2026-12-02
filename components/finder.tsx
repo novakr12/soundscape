@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BRIDGE_EVENTS, registerOverlayCloser } from "@/lib/app-bridge";
 import { type FinderAction, type FinderResults, finderAction, finderPages, findPages, NO_RESULTS } from "@/lib/finder";
 import { MIN_QUERY_LENGTH } from "@/lib/search-limits";
 import Cover from "./cover";
 import { type PlayerTrack, usePlayerActions } from "./player";
 import { PlayIcon, PlayNextIcon, QueueAddIcon } from "./player-icons";
 
-export const OPEN_FINDER = "soundscape-open-finder";
+export const OPEN_FINDER = BRIDGE_EVENTS.openFinder;
 const WAIT_MS = 120;
 const PAGES_WITHOUT_QUERY = 8;
 
@@ -88,7 +89,12 @@ export default function Finder({ username, admin }: { username: string | null; a
       input.current?.select();
     }
     if (!open && element.open) element.close();
-  }, [open]);
+    if (!open) return;
+    return registerOverlayCloser(() => {
+      close();
+      return true;
+    });
+  }, [open, close]);
 
   const wanted = query.trim();
   useEffect(() => {
@@ -238,6 +244,10 @@ export default function Finder({ username, admin }: { username: string | null; a
       ref={dialog}
       className="finder"
       aria-label="Find"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onClose={close}
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
@@ -245,25 +255,46 @@ export default function Finder({ username, admin }: { username: string | null; a
     >
       {open && (
         <>
-          <input
-            ref={input}
-            type="search"
-            className="finder-input"
-            value={query}
-            placeholder="Find songs, artists, albums or pages"
-            aria-label="Find songs, artists, albums or pages"
-            role="combobox"
-            aria-expanded={items.length > 0}
-            aria-controls="finder-results"
-            aria-activedescendant={items.length > 0 ? `finder-${chosen}` : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-            onKeyDown={keys}
-          />
+          <div className="finder-head">
+            <input
+              ref={input}
+              type="search"
+              className="finder-input"
+              value={query}
+              placeholder="Find songs, artists, albums or pages"
+              aria-label="Find songs, artists, albums or pages"
+              role="combobox"
+              aria-expanded={items.length > 0}
+              aria-controls="finder-results"
+              aria-activedescendant={items.length > 0 ? `finder-${chosen}` : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={keys}
+            />
+            <button
+              type="button"
+              className="icon-button finder-close"
+              aria-label="Close finder"
+              title="Close (Esc)"
+              onClick={close}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path d="M6 6l12 12M18 6l-12 12" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
           <div id="finder-results" className="finder-results" role="listbox" aria-label="Results">
             {items.map((item, at) => (
               <div
