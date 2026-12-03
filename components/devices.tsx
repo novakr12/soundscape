@@ -13,6 +13,7 @@ import {
   givenDevice,
   isHeld,
   isOnline,
+  keepNewerDevice,
   newDeviceId,
   nowPlayingLine,
   timeNow,
@@ -41,7 +42,7 @@ function appView() {
 }
 
 const ID_KEY = "soundscape:device-id";
-const REPORT_AFTER_MS = 400;
+const REPORT_AFTER_MS = 150;
 const MEDIA_EVENTS = [
   "play",
   "playing",
@@ -91,7 +92,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     };
     const keep = (device: Device) => {
       if (device.id === self.id) return;
-      setDevices((before) => new Map(before).set(device.id, device));
+      setDevices((before) => new Map(before).set(device.id, keepNewerDevice(before.get(device.id), device)));
     };
     const report = async () => {
       if (stopped || isHeld(appView())) return;
@@ -125,7 +126,14 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       if (!response?.ok) return response?.status === 401 ? "out" : "failed";
       const answer = (await response.json().catch(() => null)) as { now?: number; devices?: Device[] } | null;
       learnClock(answer?.now);
-      setDevices(new Map((answer?.devices ?? []).filter((each) => each.id !== self.id).map((each) => [each.id, each])));
+      setDevices((before) => {
+        const next = new Map<string, Device>();
+        for (const each of answer?.devices ?? []) {
+          if (each.id === self.id) continue;
+          next.set(each.id, keepNewerDevice(before.get(each.id), each));
+        }
+        return next;
+      });
       return "ok";
     };
     const leave = () => {

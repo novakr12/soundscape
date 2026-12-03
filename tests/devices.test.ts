@@ -4,9 +4,11 @@ import {
   deviceKind,
   deviceName,
   givenDevice,
+  isConfirmedBy,
   isDeviceId,
   isHeld,
   isOnline,
+  keepNewerDevice,
   newDeviceId,
   nowPlayingLine,
   readDeviceCommand,
@@ -353,5 +355,19 @@ describe("device helpers", () => {
     };
     assert.equal(nowPlayingLine(device), "Song · Band");
     assert.equal(nowPlayingLine({ ...device, state: readDeviceState({}) }), "Nothing playing");
+  });
+
+  it("ignores stale heartbeats when confirming commands and merging devices", () => {
+    assert.equal(isConfirmedBy(0, 1000), false);
+    assert.equal(isConfirmedBy(950, 1000), false);
+    assert.equal(isConfirmedBy(1000, 1000), true);
+    assert.equal(isConfirmedBy(1200, 1000), true);
+    assert.equal(isConfirmedBy(1200, undefined), true);
+
+    const fresher = { id: "a", at: 2000, name: "New" };
+    const stale = { id: "a", at: 1500, name: "Old" };
+    assert.equal(keepNewerDevice(fresher, stale), fresher);
+    assert.equal(keepNewerDevice(stale, fresher), fresher);
+    assert.equal(keepNewerDevice(undefined, stale), stale);
   });
 });

@@ -8,6 +8,7 @@ import {
   type DeviceCommand,
   GUESS_KEEP_MS,
   type Guess,
+  isConfirmedBy,
   type RepeatMode,
   shownPlayback,
 } from "@/lib/devices";
@@ -87,6 +88,7 @@ export default function RemoteBar({
     repeat?: RepeatMode;
     sleep?: Sleep;
     since: number;
+    sentAt?: number;
   } | null>(null);
   const now = useNow(500);
   const [guess, setGuess] = useState<Guess | null>(null);
@@ -97,10 +99,9 @@ export default function RemoteBar({
   const beforeMute = useRef(0.8);
 
   useEffect(() => {
-    if (device.at > 0) {
-      setGuess(null);
-      setAsked(null);
-    }
+    if (device.at <= 0) return;
+    setGuess((current) => (current && isConfirmedBy(device.at, current.sentAt) ? null : current));
+    setAsked((current) => (current && isConfirmedBy(device.at, current.sentAt) ? null : current));
   }, [device.at]);
 
   const state = device.state;
@@ -124,7 +125,8 @@ export default function RemoteBar({
   const volumeReset = useResetTimer(2000);
   const seekLater = useLater((value) => {
     send({ do: "seek", time: value });
-    setGuess({ playing: shown.playing, loading: shown.loading, time: value, since: Date.now() });
+    const sentAt = Date.now();
+    setGuess({ playing: shown.playing, loading: shown.loading, time: value, since: sentAt, sentAt: sentAt + offset });
     setSeeking(null);
   });
   const volumeLive = usePaced(
@@ -155,38 +157,41 @@ export default function RemoteBar({
   function toggleShuffle() {
     if (shuffle === null) return;
     send({ do: "shuffle", on: !shuffle });
-    setAsked({ ...fresh, shuffle: !shuffle, since: now });
+    setAsked({ ...fresh, shuffle: !shuffle, since: now, sentAt: Date.now() + offset });
   }
 
   function cycleRepeat() {
     if (repeat === null) return;
     const mode = nextRepeat(repeat);
     send({ do: "repeat", mode });
-    setAsked({ ...fresh, repeat: mode, since: now });
+    setAsked({ ...fresh, repeat: mode, since: now, sentAt: Date.now() + offset });
   }
 
   function chooseSleep(next: Sleep) {
     if (next === null) send({ do: "sleep", kind: "off" });
     else if (next.kind === "song") send({ do: "sleep", kind: "song" });
     else send({ do: "sleep", kind: "time", seconds: Math.max(1, Math.round((next.until - Date.now()) / 1000)) });
-    setAsked({ ...fresh, sleep: next, since: now });
+    setAsked({ ...fresh, sleep: next, since: now, sentAt: Date.now() + offset });
   }
 
   function toggle() {
     const playing = !shown.playing;
     send({ do: playing ? "play" : "pause" });
-    setGuess({ playing, loading: false, time: shown.time, since: Date.now() });
+    const sentAt = Date.now();
+    setGuess({ playing, loading: false, time: shown.time, since: sentAt, sentAt: sentAt + offset });
   }
 
   function skip(command: "next" | "previous") {
     send({ do: command });
-    setGuess({ playing: true, loading: true, time: 0, since: Date.now() });
+    const sentAt = Date.now();
+    setGuess({ playing: true, loading: true, time: 0, since: sentAt, sentAt: sentAt + offset });
   }
 
   function seekBy(step: number) {
     const time = Math.max(0, length > 0 ? Math.min(shown.time + step, length) : shown.time + step);
     send({ do: "seek", time });
-    setGuess({ playing: shown.playing, loading: shown.loading, time, since: Date.now() });
+    const sentAt = Date.now();
+    setGuess({ playing: shown.playing, loading: shown.loading, time, since: sentAt, sentAt: sentAt + offset });
   }
 
   keys.current = (shortcut) => {
@@ -494,7 +499,14 @@ export default function RemoteBar({
           time={liveTime}
           onSeek={(seconds) => {
             send({ do: "seek", time: seconds });
-            setGuess({ playing: shown.playing, loading: shown.loading, time: seconds, since: Date.now() });
+            const sentAt = Date.now();
+            setGuess({
+              playing: shown.playing,
+              loading: shown.loading,
+              time: seconds,
+              since: sentAt,
+              sentAt: sentAt + offset,
+            });
           }}
           onClose={onTheater}
           showLyrics={theaterLyrics}

@@ -184,7 +184,7 @@ export function remoteBridgeState(device: Device, serverNow: number) {
     duration: device.state.duration,
     playing: device.state.playing,
     volume: device.state.volume,
-    repeat: "off",
+    repeat: device.state.repeat ?? "off",
     remote: { id: device.id, name: device.name },
   };
 }

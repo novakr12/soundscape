@@ -290,6 +290,14 @@ export function isOnline(device: { at: number }, now: number) {
   return now - device.at < DEVICE_ONLINE_MS;
 }
 
+export function keepNewerDevice<T extends { at: number }>(current: T | undefined, incoming: T): T {
+  return current && current.at > incoming.at ? current : incoming;
+}
+
+export function isConfirmedBy(deviceAt: number, sentAt?: number) {
+  return deviceAt > 0 && (sentAt === undefined || deviceAt >= sentAt);
+}
+
 export function timeNow(state: DeviceState, at: number, now: number) {
   const moved = state.playing && !state.loading ? Math.max(0, now - at) / 1000 : 0;
   const time = state.time + moved;
@@ -328,7 +336,7 @@ export function deviceName(kind: DeviceKind, userAgent: string) {
   return system ? `${browserName(userAgent)} on ${system}` : browserName(userAgent);
 }
 
-export type Guess = { playing?: boolean; loading?: boolean; time?: number; since: number };
+export type Guess = { playing?: boolean; loading?: boolean; time?: number; since: number; sentAt?: number };
 
 export const GUESS_KEEP_MS = 4000;
 
