@@ -273,7 +273,7 @@ describe("Browsing Navidrome", () => {
       );
 
       queries.length = 0;
-      const fallback = await searchLibrarySongs(customNav, "Don’t Stop", 4);
+      const fallback = await searchLibrarySongs(customNav, "Don't Stop", 4);
       assert.equal(fallback[0]?.title, "Don’t Stop");
       assert.ok(queries.includes("dont stop"));
     } finally {
@@ -311,6 +311,7 @@ describe("Browsing Navidrome", () => {
       artist: user.artist,
       cover: "/api/navidrome/cover/al-first",
       album: "First",
+      albumId: "al-first",
       duration: 200,
       artistHref: `/artist/${encodeURIComponent(artistIdFor(user.artist))}`,
       albumHref: "/music?album=al-first",

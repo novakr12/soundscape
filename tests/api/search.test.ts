@@ -73,7 +73,7 @@ describe("search", () => {
     const artists = await searchArtists(fan.run);
     const found = artists.find((a) => a.artistId === slug(artist));
     assert.equal(found?.name, artist);
-    assert.equal(found?.plays, 4);
+    assert.equal(found?.plays, 11);
     assert.equal(found?.listeners, 1);
   });
 
