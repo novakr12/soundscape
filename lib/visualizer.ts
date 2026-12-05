@@ -163,3 +163,14 @@ export function barTransform(style: VisualizerStyle, level: number, dotLift = 14
   const lift = value - REST;
   return `translateY(${(-lift * dotLift).toFixed(1)}px) scale(${(0.85 + lift * 0.5).toFixed(2)})`;
 }
+
+export function canTapAudio(
+  mediaProto: object | undefined = typeof HTMLMediaElement !== "undefined" ? HTMLMediaElement.prototype : undefined,
+  audioContextCtor: { prototype?: object } | undefined = typeof AudioContext !== "undefined" ? AudioContext : undefined,
+): boolean {
+  if (!audioContextCtor) return false;
+  return (
+    Boolean(mediaProto && "captureStream" in mediaProto) ||
+    Boolean(audioContextCtor.prototype && "createMediaElementSource" in audioContextCtor.prototype)
+  );
+}

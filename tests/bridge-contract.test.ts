@@ -14,6 +14,7 @@ describe("bridge contract", () => {
       toggleMute: "soundscape-toggle-mute",
       stepVolume: "soundscape-step-volume",
       desktopReady: "soundscape-desktop-ready",
+      nativeReady: "soundscape-native-ready",
       desktopHistory: "soundscape-desktop-history",
       openFinder: "soundscape-open-finder",
       android: "soundscape-android",

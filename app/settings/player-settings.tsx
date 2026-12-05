@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { nativePort } from "@/lib/app-bridge";
+import { nativePort, watchNativeBridge } from "@/lib/app-bridge";
 import {
   CROSSFADE_CHOICES,
   DEFAULT_OPTIONS,
@@ -13,6 +13,7 @@ import {
   type VisualizerStyle,
   watchOptions,
 } from "@/lib/player-options";
+import { canTapAudio } from "@/lib/visualizer";
 import EqualizerSettings from "./equalizer-settings";
 
 export default function PlayerSettings() {
@@ -21,10 +22,7 @@ export default function PlayerSettings() {
   const [readable, setReadable] = useState(true);
 
   useEffect(() => watchOptions(setOptions), []);
-  useEffect(() => {
-    const app = nativePort(window as Window & { soundscapeNative?: unknown });
-    setReadable(app !== null || "captureStream" in HTMLMediaElement.prototype);
-  }, []);
+  useEffect(() => watchNativeBridge(() => setReadable(nativePort(window) !== null || canTapAudio())), []);
 
   function change(next: Partial<PlayerOptions>) {
     const updated = { ...options, ...next };

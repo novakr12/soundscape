@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { idleNative, type NativePort, nativeDevice, nativePort } from "@/lib/app-bridge";
+import { idleNative, type NativePort, nativeDevice, nativePort, watchNativeBridge } from "@/lib/app-bridge";
 import { type AppView, type Device, givenDevice } from "@/lib/devices";
 
 export function useNativePort(onStartedPlaying: () => void) {
@@ -13,23 +13,28 @@ export function useNativePort(onStartedPlaying: () => void) {
   started.current = onStartedPlaying;
 
   useEffect(() => {
-    const found = nativePort(window);
-    if (!found) return;
-    port.current = found;
-    setNative(idleNative(givenDevice(window as Window & AppView), Date.now()));
-    window.soundscapeNativeReport = (value) => {
-      const device = nativeDevice(value, Date.now());
-      if (!device) return;
-      if (device.state.playing && !nativeRef.current?.state.playing) started.current();
-      setNative(device);
+    const attach = () => {
+      if (port.current) return;
+      const found = nativePort(window);
+      if (!found) return;
+      port.current = found;
+      setNative(idleNative(givenDevice(window as Window & AppView), Date.now()));
+      window.soundscapeNativeReport = (value) => {
+        const device = nativeDevice(value, Date.now());
+        if (!device) return;
+        if (device.state.playing && !nativeRef.current?.state.playing) started.current();
+        setNative(device);
+      };
+      try {
+        found.postMessage(JSON.stringify({ do: "hello" }));
+      } catch {
+        port.current = null;
+        setNative(null);
+      }
     };
-    try {
-      found.postMessage(JSON.stringify({ do: "hello" }));
-    } catch {
-      port.current = null;
-      setNative(null);
-    }
+    const stop = watchNativeBridge(attach);
     return () => {
+      stop();
       delete window.soundscapeNativeReport;
       port.current = null;
     };

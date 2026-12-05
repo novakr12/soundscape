@@ -4,6 +4,7 @@ import { VISUALIZER_BAR_CHOICES, VISUALIZER_BOUNCES } from "../lib/player-option
 import {
   bandEdges,
   barTransform,
+  canTapAudio,
   glide,
   REST,
   SPECTRUM_BINS,
@@ -100,5 +101,17 @@ describe("visualizer", () => {
     assert.match(barTransform("dots", 1), /^translateY\(-11\.9px\)/);
     assert.match(barTransform("dots", 1, 24), /^translateY\(-20\.4px\)/);
     assert.equal(barTransform("bars", Number.NaN), `scaleY(${REST})`);
+  });
+
+  it("detects audio tapping support via captureStream or createMediaElementSource", () => {
+    const withCaptureStream = { captureStream() {} };
+    const withElementSource = { prototype: { createMediaElementSource() {} } };
+    const withoutElementSource = { prototype: {} };
+
+    assert.equal(canTapAudio(withCaptureStream, withoutElementSource), true);
+    assert.equal(canTapAudio({}, withElementSource), true);
+    assert.equal(canTapAudio(undefined, withElementSource), true);
+    assert.equal(canTapAudio({}, withoutElementSource), false);
+    assert.equal(canTapAudio(withCaptureStream, undefined), false);
   });
 });

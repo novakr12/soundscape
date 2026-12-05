@@ -59,6 +59,7 @@ export const BRIDGE_EVENTS = {
   toggleMute: "soundscape-toggle-mute",
   stepVolume: "soundscape-step-volume",
   desktopReady: "soundscape-desktop-ready",
+  nativeReady: "soundscape-native-ready",
   desktopHistory: "soundscape-desktop-history",
   openFinder: "soundscape-open-finder",
   android: "soundscape-android",
@@ -213,6 +214,29 @@ export function nativePort(view: { soundscapeNative?: unknown }): NativePort | n
   const port = view.soundscapeNative;
   if (typeof port !== "object" || port === null) return null;
   return typeof (port as { postMessage?: unknown }).postMessage === "function" ? (port as NativePort) : null;
+}
+
+export function watchNativeBridge(onChange: () => void): () => void {
+  onChange();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onReady = () => onChange();
+  const onDesktopReady = () => {
+    onChange();
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      onChange();
+    }, 0);
+  };
+  window.addEventListener(BRIDGE_EVENTS.nativeReady, onReady);
+  window.addEventListener(BRIDGE_EVENTS.desktopReady, onDesktopReady);
+  window.addEventListener(BRIDGE_EVENTS.appSettings, onReady);
+  return () => {
+    if (timer !== null) clearTimeout(timer);
+    window.removeEventListener(BRIDGE_EVENTS.nativeReady, onReady);
+    window.removeEventListener(BRIDGE_EVENTS.desktopReady, onDesktopReady);
+    window.removeEventListener(BRIDGE_EVENTS.appSettings, onReady);
+  };
 }
 
 export function nativeDevice(value: unknown, now: number): Device | null {

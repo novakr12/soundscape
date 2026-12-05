@@ -7,6 +7,7 @@ import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-
 import {
   BOUNCE_PROFILES,
   barTransform,
+  canTapAudio,
   glide,
   MAX_DECIBELS,
   MIN_DECIBELS,
@@ -128,41 +129,56 @@ const RETAP_MS = 1000;
 
 type Capturable = HTMLAudioElement & { captureStream?: () => MediaStream };
 
-type Tap = {
-  stream: MediaStream;
-  analyser: AnalyserNode;
-  track?: MediaStreamTrack;
-  source?: MediaStreamAudioSourceNode;
-};
+type Tap =
+  | {
+      kind: "stream";
+      stream: MediaStream;
+      analyser: AnalyserNode;
+      track?: MediaStreamTrack;
+      source?: MediaStreamAudioSourceNode;
+    }
+  | {
+      kind: "element";
+      analyser: AnalyserNode;
+      source: MediaElementAudioSourceNode;
+    };
 
 let sharedContext: AudioContext | null = null;
 const taps = new WeakMap<HTMLAudioElement, Tap>();
 let webWatchers = 0;
 let appWatchers = 0;
-
-function canTap() {
-  return "captureStream" in HTMLMediaElement.prototype && typeof AudioContext !== "undefined";
-}
+let routesOutput = false;
 
 function tapFor(element: Capturable, context: AudioContext): Tap | null {
   const known = taps.get(element);
   if (known) return known;
   try {
-    const stream = element.captureStream?.();
-    if (!stream) return null;
     const analyser = context.createAnalyser();
     analyser.fftSize = WEB_SPECTRUM_BINS * 2;
     analyser.minDecibels = MIN_DECIBELS;
     analyser.maxDecibels = MAX_DECIBELS;
-    const tap = { stream, analyser };
-    taps.set(element, tap);
-    return tap;
+    if (typeof element.captureStream === "function") {
+      const stream = element.captureStream();
+      const tap: Tap = { kind: "stream", stream, analyser };
+      taps.set(element, tap);
+      return tap;
+    }
+    if (typeof context.createMediaElementSource === "function") {
+      const source = context.createMediaElementSource(element);
+      source.connect(analyser);
+      source.connect(context.destination);
+      routesOutput = true;
+      const tap: Tap = { kind: "element", analyser, source };
+      taps.set(element, tap);
+      return tap;
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-function followNewestTrack(tap: Tap, context: AudioContext) {
+function followNewestTrack(tap: Extract<Tap, { kind: "stream" }>, context: AudioContext) {
   const tracks = tap.stream.getAudioTracks();
   const newest = tracks.at(-1);
   for (const old of tracks.slice(0, -1)) {
@@ -183,6 +199,7 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
   webWatchers++;
   wake();
   document.addEventListener("pointerdown", wake);
+  element.addEventListener("play", wake);
   const bins = new Uint8Array(WEB_SPECTRUM_BINS);
   let tap: Tap | null = null;
   let triedAt = Number.NEGATIVE_INFINITY;
@@ -199,7 +216,7 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
       if (!tap) return;
       tap.analyser.smoothingTimeConstant = BOUNCE_PROFILES[options.visualizerBounce].smoothing;
     }
-    followNewestTrack(tap, context);
+    if (tap.kind === "stream") followNewestTrack(tap, context);
     tap.analyser.getByteFrequencyData(bins);
     levels = shapeSpectrum(bins, levels, options.visualizerBars, options.visualizerBounce);
     paint(levels);
@@ -207,8 +224,9 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
   return () => {
     cancelAnimationFrame(frame);
     document.removeEventListener("pointerdown", wake);
+    element.removeEventListener("play", wake);
     webWatchers = Math.max(0, webWatchers - 1);
-    if (webWatchers === 0) context.suspend().catch(() => {});
+    if (webWatchers === 0 && !routesOutput) context.suspend().catch(() => {});
   };
 }
 
@@ -262,7 +280,7 @@ export function PlayerVisualizer({
   const holder = useRef<HTMLSpanElement>(null);
 
   useEffect(() => watchOptions(setOptions), []);
-  useEffect(() => setReadable(!audio || canTap()), [audio]);
+  useEffect(() => setReadable(!audio || canTapAudio()), [audio]);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");

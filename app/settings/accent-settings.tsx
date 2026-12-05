@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ACCENT_PRESETS } from "@/lib/accent";
-import { nativePort } from "@/lib/app-bridge";
+import { nativePort, watchNativeBridge } from "@/lib/app-bridge";
 import { DEFAULT_OPTIONS, type PlayerOptions, saveOptions, watchOptions } from "@/lib/player-options";
 
 export default function AccentSettings() {
@@ -11,7 +11,10 @@ export default function AccentSettings() {
   const [inApp, setInApp] = useState(false);
 
   useEffect(() => watchOptions(setOptions), []);
-  useEffect(() => setInApp(nativePort(window as Window & { soundscapeNative?: unknown }) !== null), []);
+  useEffect(
+    () => watchNativeBridge(() => setInApp(nativePort(window as Window & { soundscapeNative?: unknown }) !== null)),
+    [],
+  );
 
   function change(next: Partial<PlayerOptions>) {
     const updated = { ...options, ...next };

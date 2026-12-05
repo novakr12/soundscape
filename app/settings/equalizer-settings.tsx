@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useEffect, useState } from "react";
+import { watchNativeBridge } from "@/lib/app-bridge";
 import {
   clampBandGain,
   EQ_BANDS,
@@ -25,9 +26,13 @@ export default function EqualizerSettings({
 }) {
   const [nativeEq, setNativeEq] = useState(false);
 
-  useEffect(() => {
-    setNativeEq(Boolean((window as Window & { soundscapeNativeEq?: boolean }).soundscapeNativeEq));
-  }, []);
+  useEffect(
+    () =>
+      watchNativeBridge(() =>
+        setNativeEq(Boolean((window as Window & { soundscapeNativeEq?: boolean }).soundscapeNativeEq)),
+      ),
+    [],
+  );
 
   const activePreset = presetForBands(equalizer.bands);
   const curvePoints = eqCurvePoints(equalizer.bands);
