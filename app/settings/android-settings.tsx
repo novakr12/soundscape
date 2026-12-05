@@ -67,6 +67,13 @@ export default function AndroidSettings({
           </button>
         </span>
       </div>
+      {settings.extras && (
+        <Toggle
+          label="Tell me when a new version of the app is out"
+          checked={settings.update_notice}
+          onChange={option("update_notice")}
+        />
+      )}
 
       <h2>Connection</h2>
       {settings.connected ? (
@@ -180,17 +187,6 @@ export default function AndroidSettings({
             </button>
           </form>
           <p className="muted">Create an app at discord.com/developers/applications and paste its Application ID.</p>
-        </>
-      )}
-
-      {settings.extras && (
-        <>
-          <h2>Updates</h2>
-          <Toggle
-            label="Tell me when a new version of the app is out"
-            checked={settings.update_notice}
-            onChange={option("update_notice")}
-          />
         </>
       )}
 
