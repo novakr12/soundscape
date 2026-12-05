@@ -95,6 +95,19 @@ describe("readAppPush", () => {
     const bare = readAppPush({ settings, error: null });
     assert.equal(bare?.settings.playing, null);
     assert.deepEqual(bare?.settings.fixes, []);
+    assert.equal(bare?.settings.update_status, null);
+    assert.equal(
+      readAppPush({ settings: { ...settings, update_status: "checking" }, error: null })?.settings.update_status,
+      "checking",
+    );
+    assert.equal(
+      readAppPush({ settings: { ...settings, update_status: "up-to-date" }, error: null })?.settings.update_status,
+      "up-to-date",
+    );
+    assert.equal(
+      readAppPush({ settings: { ...settings, update_status: "bogus" }, error: null })?.settings.update_status,
+      null,
+    );
   });
 
   it("keeps an error to show", () => {
@@ -162,6 +175,7 @@ describe("readAndroidPush", () => {
     assert.equal(pushed?.settings.downloads, "12 songs · 84 MB");
     assert.equal(pushed?.settings.extras, false);
     assert.equal(pushed?.settings.update, null);
+    assert.equal(pushed?.settings.update_status, null);
     assert.equal(pushed?.settings.discord_known, false);
     assert.equal(pushed?.settings.discord, false);
     assert.equal(pushed?.settings.discord_app_id, null);
@@ -175,6 +189,7 @@ describe("readAndroidPush", () => {
         streak_reminder: true,
         update_notice: true,
         update: "0.7.0",
+        update_status: "available",
         discord: true,
         discord_app_id: "1234567890123456789",
       },
@@ -185,6 +200,7 @@ describe("readAndroidPush", () => {
     assert.equal(pushed?.settings.streak_reminder, true);
     assert.equal(pushed?.settings.update_notice, true);
     assert.equal(pushed?.settings.update, "0.7.0");
+    assert.equal(pushed?.settings.update_status, "available");
     assert.equal(pushed?.settings.discord_known, true);
     assert.equal(pushed?.settings.discord, true);
     assert.equal(pushed?.settings.discord_app_id, "1234567890123456789");

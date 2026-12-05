@@ -37,14 +37,36 @@ export default function AndroidSettings({
 
   return (
     <section id="this-app" className="app-settings">
-      {settings.update && (
-        <div className="app-row">
-          <span>Version {settings.update} is out.</span>
-          <button type="button" onClick={() => send({ do: "download-update" })}>
-            Download
+      <h2>This app</h2>
+      <div className="app-row">
+        <span>
+          Soundscape Android v{settings.version}
+          {settings.update_status === "checking"
+            ? " · Checking for updates…"
+            : settings.update
+              ? ` · Version ${settings.update} is out.`
+              : settings.update_status === "up-to-date"
+                ? " · You're up to date."
+                : settings.update_status === "error"
+                  ? " · Couldn't check for updates."
+                  : ""}
+        </span>
+        <span className="app-buttons">
+          {settings.update && (
+            <button type="button" onClick={() => send({ do: "download-update" })}>
+              Download
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={settings.update_status === "checking"}
+            onClick={() => send({ do: "check-update" })}
+          >
+            {settings.update_status === "checking" ? "Checking…" : "Check for updates"}
           </button>
-        </div>
-      )}
+        </span>
+      </div>
 
       <h2>Connection</h2>
       {settings.connected ? (

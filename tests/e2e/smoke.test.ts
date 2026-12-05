@@ -182,7 +182,8 @@ describe("smoke test", () => {
       { settings, error: null },
     );
     await page.getByRole("heading", { name: "Scrobbling" }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "This app" }).count(), 0);
+    await page.getByRole("heading", { name: "This app" }).waitFor();
+    await page.getByRole("button", { name: "Check for updates" }).waitFor();
     await page.getByText("3 plays waiting to be sent.").waitFor();
     const weekly = page.getByLabel("Sum up last week on Monday");
     assert.equal(await weekly.isChecked(), false);

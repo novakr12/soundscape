@@ -164,6 +164,11 @@ export default function AppSettings() {
           const view = window as AppWindow;
           view.soundscapeAppCommands ??= [];
           view.soundscapeAppCommands.push(command);
+          if (command.do === "check-update") {
+            setAndroid(
+              (before) => before && { ...before, settings: { ...before.settings, update_status: "checking" } },
+            );
+          }
         }}
         change={(name, value) =>
           setAndroid((before) => before && { ...before, settings: { ...before.settings, [name]: value } })
@@ -194,14 +199,41 @@ export default function AppSettings() {
 
   return (
     <section id={SECTION} className="app-settings">
-      {settings.update && (
-        <div className="app-row">
-          <span>Version {settings.update} is out.</span>
-          <button type="button" className="secondary" onClick={() => send({ do: "download" })}>
-            Download
+      <h2>This app</h2>
+      <div className="app-row">
+        <span>
+          Soundscape Desktop v{settings.version}
+          {settings.update_status === "checking"
+            ? " · Checking for updates…"
+            : settings.update
+              ? ` · Version ${settings.update} is out.`
+              : settings.update_status === "up-to-date"
+                ? " · You're up to date."
+                : settings.update_status === "error"
+                  ? " · Couldn't check for updates."
+                  : ""}
+        </span>
+        <span className="app-buttons">
+          {settings.update && (
+            <button type="button" onClick={() => send({ do: "download" })}>
+              Download
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={settings.update_status === "checking"}
+            onClick={() => {
+              send({ do: "check-update" });
+              setPushed(
+                (before) => before && { ...before, settings: { ...before.settings, update_status: "checking" } },
+              );
+            }}
+          >
+            {settings.update_status === "checking" ? "Checking…" : "Check for updates"}
           </button>
-        </div>
-      )}
+        </span>
+      </div>
 
       <h2>Scrobbling</h2>
       <Toggle label="Send what you play to Soundscape" checked={settings.scrobbling} onChange={option("scrobbling")} />

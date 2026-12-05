@@ -25,6 +25,16 @@ export type AppSong = { artist: string; title: string };
 
 export type AppFix = { from: string; to: string };
 
+export const UPDATE_STATUSES = ["checking", "up-to-date", "available", "error"] as const;
+
+export type UpdateStatus = (typeof UPDATE_STATUSES)[number];
+
+function updateStatus(value: unknown): UpdateStatus | null {
+  return typeof value === "string" && (UPDATE_STATUSES as readonly string[]).includes(value)
+    ? (value as UpdateStatus)
+    : null;
+}
+
 export type AppSettings = Record<AppOption, boolean> & {
   connected: boolean;
   server: string | null;
@@ -39,6 +49,7 @@ export type AppSettings = Record<AppOption, boolean> & {
   paused_minutes: number | null;
   version: string;
   update: string | null;
+  update_status: UpdateStatus | null;
   cpu_rendering_now: boolean | null;
   faster_scripts_now: boolean | null;
   smooth_scrolling_known: boolean;
@@ -73,6 +84,7 @@ export type AppCommand =
   | { do: "pause" }
   | { do: "send-now" }
   | { do: "test-notification" }
+  | { do: "check-update" }
   | { do: "download" }
   | { do: "window" }
   | { do: "restart" }
@@ -136,6 +148,7 @@ export function readAppPush(value: unknown): AppPush | null {
       paused_minutes: count(raw.paused_minutes),
       version,
       update: text(raw.update),
+      update_status: updateStatus(raw.update_status),
       cpu_rendering_now: typeof raw.cpu_rendering_now === "boolean" ? raw.cpu_rendering_now : null,
       faster_scripts_now: typeof raw.faster_scripts_now === "boolean" ? raw.faster_scripts_now : null,
       smooth_scrolling_known: typeof raw.smooth_scrolling === "boolean",
@@ -180,6 +193,7 @@ export type AndroidSettings = Record<AndroidOption, boolean> & {
   notifications_allowed: boolean;
   downloads: string | null;
   update: string | null;
+  update_status: UpdateStatus | null;
   extras: boolean;
   discord_known: boolean;
   discord_app_id: string | null;
@@ -195,6 +209,7 @@ export type AndroidCommand =
   | { do: "change-server" }
   | { do: "notification-settings" }
   | { do: "open-downloads" }
+  | { do: "check-update" }
   | { do: "download-update" };
 
 export function readAndroidPush(value: unknown): AndroidPush | null {
@@ -217,6 +232,7 @@ export function readAndroidPush(value: unknown): AndroidPush | null {
       streak_reminder: raw.streak_reminder === true,
       update_notice: raw.update_notice !== false,
       update: text(raw.update),
+      update_status: updateStatus(raw.update_status),
       extras: typeof raw.weekly_recap === "boolean",
       discord: raw.discord === true,
       discord_known: typeof raw.discord === "boolean",
