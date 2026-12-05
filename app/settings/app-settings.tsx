@@ -10,12 +10,14 @@ import {
   type AppPush,
   type AppSettings as AppSettingsView,
   type AppSong,
+  checkAppUpdateFallback,
   KEEP_WINDOW_CHOICES,
   keepWindowLabel,
   MEMORY_LIMITS,
   readAndroidPush,
   readAppPush,
   scrobblingStatus,
+  type UpdateStatus,
   waitingStatus,
 } from "@/lib/app-settings";
 import { DEFAULT_OPTIONS, loadOptions, saveOptions, watchOptions } from "@/lib/player-options";
@@ -122,6 +124,10 @@ export default function AppSettings() {
   const typing = useRef(false);
   const scrolled = useRef(false);
   const [visualizer, setVisualizer] = useState(DEFAULT_OPTIONS.visualizer);
+  const [fallbackUpdate, setFallbackUpdate] = useState<{ status: UpdateStatus | null; update: string | null }>({
+    status: null,
+    update: null,
+  });
 
   useEffect(() => watchOptions((options) => setVisualizer(options.visualizer)), []);
 
@@ -197,24 +203,31 @@ export default function AppSettings() {
     (settings.cpu_rendering_now !== null && settings.cpu_rendering !== settings.cpu_rendering_now) ||
     (settings.faster_scripts_now !== null && settings.faster_scripts !== settings.faster_scripts_now);
 
+  const effectiveUpdate = settings.update ?? (settings.update_check_known ? null : fallbackUpdate.update);
+  const effectiveUpdateStatus = settings.update_check_known
+    ? settings.update_status
+    : settings.update
+      ? "available"
+      : fallbackUpdate.status;
+
   return (
     <section id={SECTION} className="app-settings">
       <h2>This app</h2>
       <div className="app-row">
         <span>
           Soundscape Desktop v{settings.version}
-          {settings.update_status === "checking"
+          {effectiveUpdateStatus === "checking"
             ? " · Checking for updates…"
-            : settings.update
-              ? ` · Version ${settings.update} is out.`
-              : settings.update_status === "up-to-date"
+            : effectiveUpdate
+              ? ` · Version ${effectiveUpdate} is out.`
+              : effectiveUpdateStatus === "up-to-date"
                 ? " · You're up to date."
-                : settings.update_status === "error"
+                : effectiveUpdateStatus === "error"
                   ? " · Couldn't check for updates."
                   : ""}
         </span>
         <span className="app-buttons">
-          {settings.update && (
+          {effectiveUpdate && (
             <button type="button" onClick={() => send({ do: "download" })}>
               Download
             </button>
@@ -222,15 +235,26 @@ export default function AppSettings() {
           <button
             type="button"
             className="secondary"
-            disabled={settings.update_status === "checking"}
+            disabled={effectiveUpdateStatus === "checking"}
             onClick={() => {
-              send({ do: "check-update" });
-              setPushed(
-                (before) => before && { ...before, settings: { ...before.settings, update_status: "checking" } },
+              if (settings.update_check_known) {
+                send({ do: "check-update" });
+                setPushed(
+                  (before) => before && { ...before, settings: { ...before.settings, update_status: "checking" } },
+                );
+                return;
+              }
+              setFallbackUpdate({ status: "checking", update: null });
+              const windowsPreview =
+                settings.cpu_rendering_now === null &&
+                settings.memory_limit === null &&
+                /^0\.0\.\d+/.test(settings.version);
+              void checkAppUpdateFallback(windowsPreview ? "desktop-windows" : "desktop", settings.version).then(
+                (result) => setFallbackUpdate(result),
               );
             }}
           >
-            {settings.update_status === "checking" ? "Checking…" : "Check for updates"}
+            {effectiveUpdateStatus === "checking" ? "Checking…" : "Check for updates"}
           </button>
         </span>
       </div>

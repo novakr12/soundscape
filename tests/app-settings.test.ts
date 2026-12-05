@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { keepWindowLabel, readAndroidPush, readAppPush, scrobblingStatus, waitingStatus } from "../lib/app-settings";
+import {
+  ANDROID_RELEASES_API,
+  checkAppUpdateFallback,
+  DESKTOP_RELEASES_API,
+  DESKTOP_RELEASES_LIST_API,
+  isNewerVersion,
+  keepWindowLabel,
+  parseLatestReleaseVersion,
+  parseWindowsReleaseVersion,
+  readAndroidPush,
+  readAppPush,
+  scrobblingStatus,
+  waitingStatus,
+} from "../lib/app-settings";
 
 const settings = {
   connected: true,
@@ -96,6 +109,11 @@ describe("readAppPush", () => {
     assert.equal(bare?.settings.playing, null);
     assert.deepEqual(bare?.settings.fixes, []);
     assert.equal(bare?.settings.update_status, null);
+    assert.equal(bare?.settings.update_check_known, false);
+    assert.equal(
+      readAppPush({ settings: { ...settings, update_status: null }, error: null })?.settings.update_check_known,
+      true,
+    );
     assert.equal(
       readAppPush({ settings: { ...settings, update_status: "checking" }, error: null })?.settings.update_status,
       "checking",
@@ -176,6 +194,7 @@ describe("readAndroidPush", () => {
     assert.equal(pushed?.settings.extras, false);
     assert.equal(pushed?.settings.update, null);
     assert.equal(pushed?.settings.update_status, null);
+    assert.equal(pushed?.settings.update_check_known, false);
     assert.equal(pushed?.settings.discord_known, false);
     assert.equal(pushed?.settings.discord, false);
     assert.equal(pushed?.settings.discord_app_id, null);
@@ -201,6 +220,7 @@ describe("readAndroidPush", () => {
     assert.equal(pushed?.settings.update_notice, true);
     assert.equal(pushed?.settings.update, "0.7.0");
     assert.equal(pushed?.settings.update_status, "available");
+    assert.equal(pushed?.settings.update_check_known, true);
     assert.equal(pushed?.settings.discord_known, true);
     assert.equal(pushed?.settings.discord, true);
     assert.equal(pushed?.settings.discord_app_id, "1234567890123456789");
@@ -210,5 +230,73 @@ describe("readAndroidPush", () => {
     assert.equal(readAppPush({ settings: android, error: null }), null);
     assert.equal(readAndroidPush({ settings: { ...android, app: "desktop" }, error: null }), null);
     assert.equal(readAndroidPush({ settings: { ...android, version: null } }), null);
+  });
+});
+
+describe("update check fallback", () => {
+  it("compares semantic versions properly", () => {
+    assert.equal(isNewerVersion("0.9.10", "0.17.3"), true);
+    assert.equal(isNewerVersion("0.9.9", "0.9.10"), true);
+    assert.equal(isNewerVersion("0.17.3", "0.17.3"), false);
+    assert.equal(isNewerVersion("0.17.3", "0.9.10"), false);
+    assert.equal(isNewerVersion("0.0.7", "0.0.8"), true);
+    assert.equal(isNewerVersion("0.13.4", "0.13.5"), true);
+    assert.equal(isNewerVersion("invalid", "0.17.3"), false);
+  });
+
+  it("parses latest release and windows release tags while ignoring drafts", () => {
+    assert.equal(parseLatestReleaseVersion({ tag_name: "v0.17.3", draft: false, prerelease: false }), "0.17.3");
+    assert.equal(parseLatestReleaseVersion({ tag_name: "v0.18.0", draft: true, prerelease: false }), null);
+    assert.equal(parseLatestReleaseVersion({ tag_name: "v0.18.0-rc1", draft: false, prerelease: true }), null);
+    assert.equal(
+      parseWindowsReleaseVersion([
+        { tag_name: "native-v0.1.2", draft: false, prerelease: false },
+        { tag_name: "windows-v0.0.8", draft: false, prerelease: true },
+        { tag_name: "windows-v0.0.7", draft: false, prerelease: true },
+        { tag_name: "windows-v0.0.9", draft: true, prerelease: true },
+      ]),
+      "0.0.8",
+    );
+  });
+
+  it("checks GitHub releases for desktop, windows preview, android, up-to-date, and error cases", async () => {
+    const desktopFetcher = (async (input: string | URL | Request) => {
+      assert.equal(input, DESKTOP_RELEASES_API);
+      return new Response(JSON.stringify({ tag_name: "v0.17.3", draft: false, prerelease: false }), { status: 200 });
+    }) as typeof fetch;
+    assert.deepEqual(await checkAppUpdateFallback("desktop", "0.9.10", desktopFetcher), {
+      status: "available",
+      update: "0.17.3",
+    });
+    assert.deepEqual(await checkAppUpdateFallback("desktop", "0.17.3", desktopFetcher), {
+      status: "up-to-date",
+      update: null,
+    });
+
+    const windowsFetcher = (async (input: string | URL | Request) => {
+      assert.equal(input, DESKTOP_RELEASES_LIST_API);
+      return new Response(JSON.stringify([{ tag_name: "windows-v0.0.8", draft: false, prerelease: true }]), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    assert.deepEqual(await checkAppUpdateFallback("desktop-windows", "0.0.7", windowsFetcher), {
+      status: "available",
+      update: "0.0.8",
+    });
+
+    const androidFetcher = (async (input: string | URL | Request) => {
+      assert.equal(input, ANDROID_RELEASES_API);
+      return new Response(JSON.stringify({ tag_name: "v0.13.5", draft: false, prerelease: false }), { status: 200 });
+    }) as typeof fetch;
+    assert.deepEqual(await checkAppUpdateFallback("android", "0.13.4", androidFetcher), {
+      status: "available",
+      update: "0.13.5",
+    });
+
+    const errorFetcher = (async () => new Response("rate limited", { status: 403 })) as typeof fetch;
+    assert.deepEqual(await checkAppUpdateFallback("desktop", "0.9.10", errorFetcher), {
+      status: "error",
+      update: null,
+    });
   });
 });

@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AndroidCommand, AndroidOption, AndroidPush } from "@/lib/app-settings";
+import {
+  type AndroidCommand,
+  type AndroidOption,
+  type AndroidPush,
+  checkAppUpdateFallback,
+  type UpdateStatus,
+} from "@/lib/app-settings";
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
@@ -24,6 +30,10 @@ export default function AndroidSettings({
 }) {
   const settings = pushed.settings;
   const [discordId, setDiscordId] = useState(settings.discord_app_id ?? "");
+  const [fallbackUpdate, setFallbackUpdate] = useState<{ status: UpdateStatus | null; update: string | null }>({
+    status: null,
+    update: null,
+  });
   const typing = useRef(false);
 
   useEffect(() => {
@@ -35,35 +45,62 @@ export default function AndroidSettings({
     change(name, value);
   };
 
+  const effectiveUpdate = settings.update ?? (settings.update_check_known ? null : fallbackUpdate.update);
+  const effectiveUpdateStatus = settings.update_check_known
+    ? settings.update_status
+    : settings.update
+      ? "available"
+      : fallbackUpdate.status;
+
   return (
     <section id="this-app" className="app-settings">
       <h2>This app</h2>
       <div className="app-row">
         <span>
           Soundscape Android v{settings.version}
-          {settings.update_status === "checking"
+          {effectiveUpdateStatus === "checking"
             ? " · Checking for updates…"
-            : settings.update
-              ? ` · Version ${settings.update} is out.`
-              : settings.update_status === "up-to-date"
+            : effectiveUpdate
+              ? ` · Version ${effectiveUpdate} is out.`
+              : effectiveUpdateStatus === "up-to-date"
                 ? " · You're up to date."
-                : settings.update_status === "error"
+                : effectiveUpdateStatus === "error"
                   ? " · Couldn't check for updates."
                   : ""}
         </span>
         <span className="app-buttons">
-          {settings.update && (
-            <button type="button" onClick={() => send({ do: "download-update" })}>
+          {effectiveUpdate && (
+            <button
+              type="button"
+              onClick={() => {
+                if (settings.extras) {
+                  send({ do: "download-update" });
+                } else {
+                  window.open(
+                    "https://github.com/novakr12/soundscape-android/releases/latest",
+                    "_blank",
+                    "noopener,noreferrer",
+                  );
+                }
+              }}
+            >
               Download
             </button>
           )}
           <button
             type="button"
             className="secondary"
-            disabled={settings.update_status === "checking"}
-            onClick={() => send({ do: "check-update" })}
+            disabled={effectiveUpdateStatus === "checking"}
+            onClick={() => {
+              if (settings.update_check_known) {
+                send({ do: "check-update" });
+                return;
+              }
+              setFallbackUpdate({ status: "checking", update: null });
+              void checkAppUpdateFallback("android", settings.version).then((result) => setFallbackUpdate(result));
+            }}
           >
-            {settings.update_status === "checking" ? "Checking…" : "Check for updates"}
+            {effectiveUpdateStatus === "checking" ? "Checking…" : "Check for updates"}
           </button>
         </span>
       </div>

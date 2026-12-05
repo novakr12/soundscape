@@ -50,6 +50,7 @@ export type AppSettings = Record<AppOption, boolean> & {
   version: string;
   update: string | null;
   update_status: UpdateStatus | null;
+  update_check_known: boolean;
   cpu_rendering_now: boolean | null;
   faster_scripts_now: boolean | null;
   smooth_scrolling_known: boolean;
@@ -149,6 +150,7 @@ export function readAppPush(value: unknown): AppPush | null {
       version,
       update: text(raw.update),
       update_status: updateStatus(raw.update_status),
+      update_check_known: Object.hasOwn(raw, "update_status"),
       cpu_rendering_now: typeof raw.cpu_rendering_now === "boolean" ? raw.cpu_rendering_now : null,
       faster_scripts_now: typeof raw.faster_scripts_now === "boolean" ? raw.faster_scripts_now : null,
       smooth_scrolling_known: typeof raw.smooth_scrolling === "boolean",
@@ -194,6 +196,7 @@ export type AndroidSettings = Record<AndroidOption, boolean> & {
   downloads: string | null;
   update: string | null;
   update_status: UpdateStatus | null;
+  update_check_known: boolean;
   extras: boolean;
   discord_known: boolean;
   discord_app_id: string | null;
@@ -233,6 +236,7 @@ export function readAndroidPush(value: unknown): AndroidPush | null {
       update_notice: raw.update_notice !== false,
       update: text(raw.update),
       update_status: updateStatus(raw.update_status),
+      update_check_known: Object.hasOwn(raw, "update_status"),
       extras: typeof raw.weekly_recap === "boolean",
       discord: raw.discord === true,
       discord_known: typeof raw.discord === "boolean",
@@ -240,4 +244,96 @@ export function readAndroidPush(value: unknown): AndroidPush | null {
     },
     error: text(value.error),
   };
+}
+
+export const DESKTOP_RELEASES_API = "https://api.github.com/repos/novakr12/soundscape-desktop/releases/latest";
+export const DESKTOP_RELEASES_LIST_API =
+  "https://api.github.com/repos/novakr12/soundscape-desktop/releases?per_page=10";
+export const ANDROID_RELEASES_API = "https://api.github.com/repos/novakr12/soundscape-android/releases/latest";
+
+export type FallbackUpdateResult = {
+  status: "up-to-date" | "available" | "error";
+  update: string | null;
+};
+
+function versionParts(version: string): number[] | null {
+  const plain = version.trim().replace(/^[vV]/, "").split(/[-+]/)[0];
+  if (!plain) return null;
+  const segments = plain.split(".");
+  const parsed: number[] = [];
+  for (const segment of segments) {
+    if (!/^\d+$/.test(segment)) return null;
+    parsed.push(Number(segment));
+  }
+  return parsed;
+}
+
+export function isNewerVersion(current: string, latest: string): boolean {
+  const currentParts = versionParts(current);
+  const latestParts = versionParts(latest);
+  if (!currentParts || !latestParts) return false;
+  const length = Math.max(currentParts.length, latestParts.length);
+  for (let i = 0; i < length; i++) {
+    const a = currentParts[i] ?? 0;
+    const b = latestParts[i] ?? 0;
+    if (b > a) return true;
+    if (b < a) return false;
+  }
+  return false;
+}
+
+export function parseLatestReleaseVersion(payload: unknown): string | null {
+  if (!isRecord(payload) || payload.draft === true || payload.prerelease === true) return null;
+  if (typeof payload.tag_name !== "string") return null;
+  const cleaned = payload.tag_name.trim().replace(/^[vV]/, "");
+  return versionParts(cleaned) ? cleaned : null;
+}
+
+export function parseWindowsReleaseVersion(payload: unknown): string | null {
+  if (!Array.isArray(payload)) return null;
+  let best: string | null = null;
+  for (const release of payload) {
+    if (!isRecord(release) || release.draft === true || typeof release.tag_name !== "string") continue;
+    const tag = release.tag_name.trim();
+    let candidate: string | null = null;
+    if (tag.toLowerCase().startsWith("windows-v")) {
+      const rest = tag.slice("windows-v".length);
+      if (versionParts(rest)) candidate = rest;
+    } else {
+      candidate = parseLatestReleaseVersion(release);
+    }
+    if (candidate && (best === null || isNewerVersion(best, candidate))) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+export async function checkAppUpdateFallback(
+  kind: "desktop" | "desktop-windows" | "android",
+  currentVersion: string,
+  fetcher: typeof fetch = fetch,
+): Promise<FallbackUpdateResult> {
+  const url =
+    kind === "desktop-windows"
+      ? DESKTOP_RELEASES_LIST_API
+      : kind === "android"
+        ? ANDROID_RELEASES_API
+        : DESKTOP_RELEASES_API;
+  try {
+    const response = await fetcher(url, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return { status: "error", update: null };
+    const payload: unknown = await response.json();
+    const latest =
+      kind === "desktop-windows" ? parseWindowsReleaseVersion(payload) : parseLatestReleaseVersion(payload);
+    if (!latest) return { status: "error", update: null };
+    return isNewerVersion(currentVersion, latest)
+      ? { status: "available", update: latest }
+      : { status: "up-to-date", update: null };
+  } catch {
+    return { status: "error", update: null };
+  }
 }
