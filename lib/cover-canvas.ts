@@ -12,8 +12,12 @@ export function centreCrop(width: number, height: number): Crop {
   return { x: (width - side) / 2, y: (height - side) / 2, width: side, height: side };
 }
 
-export function drawsCoversOnCanvas(userAgent: string | null | undefined) {
+export function isServo(userAgent: string | null | undefined) {
   return /\bServo\//.test(userAgent ?? "");
+}
+
+export function drawsCoversOnCanvas(userAgent: string | null | undefined) {
+  return isServo(userAgent);
 }
 
 export function releaseCanvas(canvas: { width: number; height: number }) {

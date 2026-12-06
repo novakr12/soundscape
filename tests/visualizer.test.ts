@@ -107,11 +107,16 @@ describe("visualizer", () => {
     const withCaptureStream = { captureStream() {} };
     const withElementSource = { prototype: { createMediaElementSource() {} } };
     const withoutElementSource = { prototype: {} };
+    const chromeUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36";
+    const servoUa = "Mozilla/5.0 (X11; Linux x86_64) Servo/0.8";
 
-    assert.equal(canTapAudio(withCaptureStream, withoutElementSource), true);
-    assert.equal(canTapAudio({}, withElementSource), true);
-    assert.equal(canTapAudio(undefined, withElementSource), true);
-    assert.equal(canTapAudio({}, withoutElementSource), false);
-    assert.equal(canTapAudio(withCaptureStream, undefined), false);
+    assert.equal(canTapAudio(withCaptureStream, withoutElementSource, chromeUa), true);
+    assert.equal(canTapAudio(withCaptureStream, withoutElementSource, servoUa), true);
+    assert.equal(canTapAudio({}, withElementSource, chromeUa), true);
+    assert.equal(canTapAudio(undefined, withElementSource, chromeUa), true);
+    assert.equal(canTapAudio({}, withElementSource, servoUa), false);
+    assert.equal(canTapAudio(undefined, withElementSource, servoUa), false);
+    assert.equal(canTapAudio({}, withoutElementSource, chromeUa), false);
+    assert.equal(canTapAudio(withCaptureStream, undefined, chromeUa), false);
   });
 });

@@ -2,6 +2,7 @@
 
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { BRIDGE_EVENTS, nativePort } from "@/lib/app-bridge";
+import { isServo } from "@/lib/cover-canvas";
 import { songLength } from "@/lib/play-queue";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
 import {
@@ -163,7 +164,10 @@ function tapFor(element: Capturable, context: AudioContext): Tap | null {
       taps.set(element, tap);
       return tap;
     }
-    if (typeof context.createMediaElementSource === "function") {
+    if (
+      typeof context.createMediaElementSource === "function" &&
+      !isServo(typeof navigator !== "undefined" ? navigator.userAgent : "")
+    ) {
       const source = context.createMediaElementSource(element);
       source.connect(analyser);
       source.connect(context.destination);

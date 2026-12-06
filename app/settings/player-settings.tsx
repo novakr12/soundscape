@@ -20,9 +20,17 @@ export default function PlayerSettings() {
   const [options, setOptions] = useState<PlayerOptions>(DEFAULT_OPTIONS);
 
   const [readable, setReadable] = useState(true);
+  const [inDesktop, setInDesktop] = useState(false);
 
   useEffect(() => watchOptions(setOptions), []);
-  useEffect(() => watchNativeBridge(() => setReadable(nativePort(window) !== null || canTapAudio())), []);
+  useEffect(
+    () =>
+      watchNativeBridge(() => {
+        setReadable(nativePort(window) !== null || canTapAudio());
+        setInDesktop(Boolean((window as Window & { soundscapeDesktop?: unknown }).soundscapeDesktop));
+      }),
+    [],
+  );
 
   function change(next: Partial<PlayerOptions>) {
     const updated = { ...options, ...next };
@@ -76,7 +84,9 @@ export default function PlayerSettings() {
       </label>
       {options.visualizer && !readable && (
         <p className="muted" role="note">
-          Visualizer is unavailable in this browser.
+          {inDesktop
+            ? "Enable the built-in audio player and connect this app to use the visualizer."
+            : "Visualizer is unavailable in this browser."}
         </p>
       )}
       {options.visualizer && (
