@@ -89,8 +89,8 @@ describe("smoke test", () => {
     await open("/connect");
     const row = page.locator("tr", { hasText: "Smoke test" }).first();
     assert.match((await row.textContent()) ?? "", /node/i);
-    page.once("dialog", (dialog) => dialog.accept());
     await row.getByRole("button", { name: "Revoke Smoke test" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
     await row.waitFor({ state: "detached", timeout: 30_000 });
   });
 
