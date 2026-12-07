@@ -20,31 +20,14 @@ import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import NowPlayingTheater from "./now-playing-theater";
 import type { PlayerTrack } from "./player";
-import {
-  DevicesIcon,
-  ExpandIcon,
-  LyricsIcon,
-  NextIcon,
-  PauseIcon,
-  PlayIcon,
-  PreviousIcon,
-  QueueIcon,
-  RepeatIcon,
-  ShuffleIcon,
-} from "./player-icons";
+import { DevicesIcon, ExpandIcon, LyricsIcon, PauseIcon, PlayIcon, QueueIcon } from "./player-icons";
 import PlayerLove from "./player-love";
-import { PlayerVisualizer } from "./player-transport";
+import { PlayerVisualizer, TransportButtons } from "./player-transport";
 import SleepTimer, { type Sleep } from "./sleep-timer";
 import { useBarEntrance } from "./use-bar-entrance";
 import { useNow } from "./use-now";
 import { VolumeBar } from "./volume-control";
 import { SeekControl } from "./waveform-seek";
-
-const REPEAT_LABELS: Record<RepeatMode, string> = {
-  off: "Repeat is off",
-  all: "Repeating the queue",
-  one: "Repeating this song",
-};
 
 export default function RemoteBar({
   device,
@@ -345,68 +328,31 @@ export default function RemoteBar({
           {track && <PlayerLove artist={track.artist} title={track.title} enabled={canLove} />}
         </div>
         <div className="player-center">
-          <div className="player-skip">
-            {shuffle !== null && (
+          <TransportButtons
+            tagged
+            device={device.name}
+            shuffle={shuffle}
+            repeat={repeat}
+            onShuffle={toggleShuffle}
+            onPrevious={() => skip("previous")}
+            onNext={() => skip("next")}
+            onRepeat={cycleRepeat}
+            previousDisabled={!track}
+            nextDisabled={!track}
+            play={
               <button
                 type="button"
-                className="icon-button player-toggle"
-                data-player="shuffle"
-                aria-label={`Shuffle on ${device.name}`}
-                aria-pressed={shuffle}
-                title={shuffle ? "Shuffle is on (S)" : "Shuffle is off (S)"}
-                onClick={toggleShuffle}
+                className={shown.loading ? "player-play loading" : "player-play"}
+                aria-busy={shown.loading}
+                data-player="play"
+                aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
+                disabled={!track}
+                onClick={toggle}
               >
-                <ShuffleIcon size={18} />
+                {shown.playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
               </button>
-            )}
-            <button
-              type="button"
-              className="icon-button"
-              data-player="previous"
-              aria-label={`Previous song on ${device.name}`}
-              title="Previous song (Shift+←)"
-              disabled={!track}
-              onClick={() => skip("previous")}
-            >
-              <PreviousIcon />
-            </button>
-            <button
-              type="button"
-              className={shown.loading ? "player-play loading" : "player-play"}
-              aria-busy={shown.loading}
-              data-player="play"
-              aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
-              disabled={!track}
-              onClick={toggle}
-            >
-              {shown.playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              data-player="next"
-              aria-label={`Next song on ${device.name}`}
-              title="Next song (Shift+→)"
-              disabled={!track}
-              onClick={() => skip("next")}
-            >
-              <NextIcon />
-            </button>
-            {repeat !== null && (
-              <button
-                type="button"
-                className="icon-button player-toggle"
-                data-player="repeat"
-                data-repeat={repeat}
-                aria-label={`Repeat on ${device.name}: ${repeat}`}
-                aria-pressed={repeat !== "off"}
-                title={`${REPEAT_LABELS[repeat]} (R)`}
-                onClick={cycleRepeat}
-              >
-                <RepeatIcon size={18} one={repeat === "one"} />
-              </button>
-            )}
-          </div>
+            }
+          />
           <SeekControl
             at={at}
             length={length}
@@ -536,60 +482,26 @@ export default function RemoteBar({
             />
           }
           transport={
-            <div className="player-skip">
-              {shuffle !== null && (
+            <TransportButtons
+              device={device.name}
+              shuffle={shuffle}
+              repeat={repeat}
+              onShuffle={toggleShuffle}
+              onPrevious={() => skip("previous")}
+              onNext={() => skip("next")}
+              onRepeat={cycleRepeat}
+              play={
                 <button
                   type="button"
-                  className="icon-button player-toggle"
-                  aria-label={`Shuffle on ${device.name}`}
-                  aria-pressed={shuffle}
-                  title={shuffle ? "Shuffle is on (S)" : "Shuffle is off (S)"}
-                  onClick={toggleShuffle}
+                  className={shown.loading ? "player-play loading" : "player-play"}
+                  aria-busy={shown.loading}
+                  aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
+                  onClick={toggle}
                 >
-                  <ShuffleIcon size={18} />
+                  {shown.playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
                 </button>
-              )}
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Previous song on ${device.name}`}
-                title="Previous song (Shift+←)"
-                onClick={() => skip("previous")}
-              >
-                <PreviousIcon />
-              </button>
-              <button
-                type="button"
-                className={shown.loading ? "player-play loading" : "player-play"}
-                aria-busy={shown.loading}
-                aria-label={shown.playing ? `Pause on ${device.name}` : `Play on ${device.name}`}
-                onClick={toggle}
-              >
-                {shown.playing ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Next song on ${device.name}`}
-                title="Next song (Shift+→)"
-                onClick={() => skip("next")}
-              >
-                <NextIcon />
-              </button>
-              {repeat !== null && (
-                <button
-                  type="button"
-                  className="icon-button player-toggle"
-                  data-repeat={repeat}
-                  aria-label={`Repeat on ${device.name}: ${repeat}`}
-                  aria-pressed={repeat !== "off"}
-                  title={`${REPEAT_LABELS[repeat]} (R)`}
-                  onClick={cycleRepeat}
-                >
-                  <RepeatIcon size={18} one={repeat === "one"} />
-                </button>
-              )}
-            </div>
+              }
+            />
           }
           actions={
             <>

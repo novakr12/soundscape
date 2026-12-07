@@ -1,9 +1,9 @@
 "use client";
 
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { BRIDGE_EVENTS, nativePort } from "@/lib/app-bridge";
 import { isServo } from "@/lib/cover-canvas";
-import { songLength } from "@/lib/play-queue";
+import { type Repeat, songLength } from "@/lib/play-queue";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
 import {
   BOUNCE_PROFILES,
@@ -17,7 +17,7 @@ import {
   shapeSpectrum,
   WEB_SPECTRUM_BINS,
 } from "@/lib/visualizer";
-import { PauseIcon, PlayIcon } from "./player-icons";
+import { NextIcon, PauseIcon, PlayIcon, PreviousIcon, RepeatIcon, ShuffleIcon } from "./player-icons";
 import type { WaveformTrack } from "./use-waveform";
 import { SeekControl } from "./waveform-seek";
 
@@ -393,5 +393,94 @@ export function SeekBar({
         if (audio.current) audio.current.currentTime = value;
       }}
     />
+  );
+}
+
+export const REPEAT_LABELS: Record<Repeat, string> = {
+  off: "Repeat is off",
+  all: "Repeating the queue",
+  one: "Repeating this song",
+};
+
+export function TransportButtons({
+  shuffle,
+  repeat,
+  onShuffle,
+  onPrevious,
+  onNext,
+  onRepeat,
+  play,
+  device,
+  tagged = false,
+  previousDisabled = false,
+  nextDisabled = false,
+}: {
+  shuffle: boolean | null;
+  repeat: Repeat | null;
+  onShuffle: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onRepeat: () => void;
+  play: ReactNode;
+  device?: string;
+  tagged?: boolean;
+  previousDisabled?: boolean;
+  nextDisabled?: boolean;
+}) {
+  const on = device ? ` on ${device}` : "";
+  const hook = (name: string) => (tagged ? name : undefined);
+  return (
+    <div className="player-skip">
+      {shuffle !== null && (
+        <button
+          type="button"
+          className="icon-button player-toggle"
+          data-player={hook("shuffle")}
+          aria-label={`Shuffle${on}`}
+          aria-pressed={shuffle}
+          title={shuffle ? "Shuffle is on (S)" : "Shuffle is off (S)"}
+          onClick={onShuffle}
+        >
+          <ShuffleIcon size={18} />
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-button"
+        data-player={hook("previous")}
+        aria-label={`Previous song${on}`}
+        title="Previous song (Shift+←)"
+        disabled={previousDisabled}
+        onClick={onPrevious}
+      >
+        <PreviousIcon />
+      </button>
+      {play}
+      <button
+        type="button"
+        className="icon-button"
+        data-player={hook("next")}
+        aria-label={`Next song${on}`}
+        title="Next song (Shift+→)"
+        disabled={nextDisabled}
+        onClick={onNext}
+      >
+        <NextIcon />
+      </button>
+      {repeat !== null && (
+        <button
+          type="button"
+          className="icon-button player-toggle"
+          data-player={hook("repeat")}
+          data-repeat={repeat}
+          aria-label={device ? `Repeat${on}: ${repeat}` : REPEAT_LABELS[repeat]}
+          aria-pressed={repeat !== "off"}
+          title={`${REPEAT_LABELS[repeat]} (R)`}
+          onClick={onRepeat}
+        >
+          <RepeatIcon size={18} one={repeat === "one"} />
+        </button>
+      )}
+    </div>
   );
 }

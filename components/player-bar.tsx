@@ -27,28 +27,13 @@ import CoverPicture from "./cover-picture";
 import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
 import type { PlayerTrack } from "./player";
-import {
-  DevicesIcon,
-  ExpandIcon,
-  LyricsIcon,
-  NextIcon,
-  PreviousIcon,
-  QueueIcon,
-  RepeatIcon,
-  ShuffleIcon,
-} from "./player-icons";
+import { DevicesIcon, ExpandIcon, LyricsIcon, QueueIcon } from "./player-icons";
 import PlayerLove from "./player-love";
-import { PlayerVisualizer, PlayPauseButton, SeekBar } from "./player-transport";
+import { PlayerVisualizer, PlayPauseButton, SeekBar, TransportButtons } from "./player-transport";
 import SleepTimer, { type Sleep } from "./sleep-timer";
 import { useBarEntrance } from "./use-bar-entrance";
 import VisibleList from "./visible-list";
 import VolumeControl from "./volume-control";
-
-const REPEAT_LABELS: Record<Repeat, string> = {
-  off: "Repeat is off",
-  all: "Repeating the queue",
-  one: "Repeating this song",
-};
 
 type QueuePanelProps = {
   queue: PlayerTrack[];
@@ -675,53 +660,17 @@ export function PlayerBar({
         {current && <PlayerLove artist={current.artist} title={current.title} enabled={canLove} />}
       </div>
       <div className="player-center">
-        <div className="player-skip">
-          <button
-            type="button"
-            className="icon-button player-toggle"
-            data-player="shuffle"
-            aria-label="Shuffle"
-            aria-pressed={shuffle}
-            title={shuffle ? "Shuffle is on (S)" : "Shuffle is off (S)"}
-            onClick={onShuffle}
-          >
-            <ShuffleIcon size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            data-player="previous"
-            aria-label="Previous song"
-            title="Previous song (Shift+←)"
-            onClick={onPrevious}
-          >
-            <PreviousIcon />
-          </button>
-          <PlayPauseButton audio={live} />
-          <button
-            type="button"
-            className="icon-button"
-            data-player="next"
-            aria-label="Next song"
-            title="Next song (Shift+→)"
-            onClick={onNext}
-            disabled={!hasNext}
-          >
-            <NextIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-button player-toggle"
-            data-player="repeat"
-            data-repeat={repeat}
-            aria-label={REPEAT_LABELS[repeat]}
-            aria-pressed={repeat !== "off"}
-            title={`${REPEAT_LABELS[repeat]} (R)`}
-            onClick={onRepeat}
-          >
-            <RepeatIcon size={18} one={repeat === "one"} />
-          </button>
-        </div>
+        <TransportButtons
+          tagged
+          shuffle={shuffle}
+          repeat={repeat}
+          onShuffle={onShuffle}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          onRepeat={onRepeat}
+          nextDisabled={!hasNext}
+          play={<PlayPauseButton audio={live} />}
+        />
         <SeekBar audio={live} known={current?.duration} track={current} preview={!full} active={visible} />
       </div>
       <div className="player-side">
