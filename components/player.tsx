@@ -1,21 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import {
-  BRIDGE_VERSION,
-  bridgeTracks,
-  closeTopOverlay,
-  type HandBack,
-  nativePort,
-  readCommand,
-  readHandBack,
-  remoteBridgeState,
-  remoteCommand,
-  savedVolume,
-  wantsRemote,
-} from "@/lib/app-bridge";
-import { type Device, type DeviceCommand, type DeviceState, MOST_UP_NEXT, timeNow } from "@/lib/devices";
+import { type HandBack, savedVolume } from "@/lib/app-bridge";
+import { type Device, type DeviceCommand, type DeviceState, timeNow } from "@/lib/devices";
 import { gainLevel, playingAnAlbum } from "@/lib/levelling";
+import { handedWindow, handOffQueue, localDeviceState } from "@/lib/local-device";
 import {
   compactTracks,
   countsAsPlay,
@@ -37,9 +26,7 @@ import {
   unshuffle,
 } from "@/lib/play-queue";
 import {
-  albumPage,
   applyTrackInfo,
-  artistPage,
   handed,
   idleState,
   type PlayerTrack,
@@ -54,10 +41,10 @@ import { type PartyControls, useParty } from "./listening-party";
 import LyricsPanel from "./lyrics-panel";
 import NowPlayingTheater from "./now-playing-theater";
 import { PlayerBar, QueuePanel } from "./player-bar";
-import { NextIcon, PreviousIcon, QueueIcon, RepeatIcon, ShuffleIcon } from "./player-icons";
+import { QueueIcon } from "./player-icons";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
 import { announceNowPlaying, countPlay, saveNativeQueue, saveQueuePlaylist } from "./player-requests";
-import { PlayerVisualizer, PlayPauseButton, SeekBar } from "./player-transport";
+import { PlayerVisualizer, PlayPauseButton, SeekBar, TransportButtons } from "./player-transport";
 import RemoteBar from "./remote-bar";
 import ShortcutsDialog from "./shortcuts-dialog";
 import SleepTimer, { type Sleep } from "./sleep-timer";
@@ -65,10 +52,13 @@ import { type AudioDeckCallbacks, unloadAudio, useAudioDeck } from "./use-audio-
 import { useHandBack } from "./use-hand-back";
 import { useMediaSession } from "./use-media-session";
 import { useNativePort } from "./use-native-port";
+import { usePlayMode } from "./use-play-mode";
+import { usePlayQueue } from "./use-play-queue";
+import { usePlayerBridge } from "./use-player-bridge";
 import { usePlayerOptions } from "./use-player-options";
 import { usePlayerPanels } from "./use-player-panels";
 import { useRadio } from "./use-radio";
-import { forgetSavedTime, savedPlayMode, savePlayMode, takeSavedQueue, useSavedQueue } from "./use-saved-queue";
+import { forgetSavedTime, takeSavedQueue, useSavedQueue } from "./use-saved-queue";
 import VolumeControl from "./volume-control";
 
 export type { PlayerTrack };
@@ -97,8 +87,6 @@ type PlayerContextValue = {
 
 const RESTART_AFTER_SECONDS = 3;
 const ANNOUNCE_AGAIN_AFTER_MS = 60_000;
-const HAND_BACK_BEFORE = 50;
-const MOST_HANDED = 500;
 
 type Actions = Omit<PlayerContextValue, "current" | "queue" | "position" | "shuffle" | "repeat" | "radio" | "party">;
 
@@ -124,22 +112,24 @@ export function useCurrentTrackId() {
 
 export function PlayerProvider({ children, username }: { children: React.ReactNode; username: string | null }) {
   const announced = useRef({ id: 0, at: 0 });
-  const [tracks, setTracks] = useState<PlayerTrack[]>([]);
-  const [order, setOrder] = useState<number[]>([]);
-  const [position, setPosition] = useState(0);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<Repeat>("off");
-  const queue = useMemo(() => order.map((index) => tracks[index]), [order, tracks]);
-  const current = queue[position] ?? null;
+  const {
+    tracks,
+    order,
+    position,
+    queue,
+    current,
+    tracksRef,
+    orderRef,
+    positionRef,
+    arrange,
+    replaceTracks,
+    currentTrack,
+  } = usePlayQueue();
+  const { shuffle, repeat, shuffleRef, repeatRef, setShuffle, setRepeat } = usePlayMode();
   const { options, optionsRef } = usePlayerOptions();
   const [sleep, setSleep] = useState<Sleep>(null);
   const sleepRef = useRef<Sleep>(null);
   const level = options.levelling ? gainLevel(current?.gain, playingAnAlbum(queue, position)) : 1;
-  const tracksRef = useRef<PlayerTrack[]>([]);
-  const orderRef = useRef<number[]>([]);
-  const positionRef = useRef(0);
-  const shuffleRef = useRef(false);
-  const repeatRef = useRef<Repeat>("off");
   const bridge = useRef<(back: HandBack) => boolean>(() => false);
   const skip = useRef({
     next: () => {},
@@ -162,7 +152,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const listen = useRef({ full: false, heard: 0, last: null as number | null, counted: false });
   const pendingTime = useRef(0);
   const blocked = useRef(false);
-  const currentTrack = () => tracksRef.current[orderRef.current[positionRef.current]] ?? null;
   const deckCallbacks = useRef<AudioDeckCallbacks>({
     onListened: () => {},
     onSeeking: () => {},
@@ -305,82 +294,20 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     });
   }
 
-  useEffect(() => {
-    const saved = savedPlayMode();
-    shuffleRef.current = saved.shuffle;
-    setShuffle(saved.shuffle);
-    repeatRef.current = saved.repeat;
-    setRepeat(saved.repeat);
-  }, []);
-
   usePlayerKeys(audioRef, tracksRef, keyHandlers, remoteKeys);
 
-  useEffect(() => {
-    window.soundscapePlayer = {
-      version: BRIDGE_VERSION,
-      native: nativePort(window) !== null,
-      state: () => {
-        const elsewhere = away.current.device;
-        if (elsewhere && wantsRemote(window)) return remoteBridgeState(elsewhere, Date.now() + away.current.offset);
-        const audio = audioRef.current;
-        const order = orderRef.current;
-        const inPlayOrder = order.map((index) => tracksRef.current[index]).filter(Boolean);
-        if (!audio || inPlayOrder.length === 0) return null;
-        const known = inPlayOrder[positionRef.current]?.duration;
-        const length = songLength(audio.duration, known);
-        return {
-          tracks: bridgeTracks(inPlayOrder, optionsRef.current.levelling),
-          position: positionRef.current,
-          time: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
-          duration: Number.isFinite(length) ? length : null,
-          playing: Boolean(audio.currentSrc) && !audio.paused && !audio.ended,
-          volume: savedVolume(localStorage.getItem("soundscape-volume")),
-          repeat: repeatRef.current,
-          handing: handing.current !== null,
-        };
-      },
-      command: (name: unknown, value?: unknown) => {
-        const command = readCommand(name);
-        const elsewhere = away.current.device;
-        if (command && elsewhere && wantsRemote(window)) {
-          const sent = remoteCommand(command, value, elsewhere.state.playing);
-          if (sent) away.current.send(sent);
-          return sent !== null;
-        }
-        const audio = audioRef.current;
-        if (!command || !audio) return false;
-        if (command === "play") audio.play().catch(() => {});
-        else if (command === "pause") audio.pause();
-        else if (command === "toggle") {
-          if (audio.paused) audio.play().catch(() => {});
-          else audio.pause();
-        } else if (command === "next") skip.current.next();
-        else if (command === "previous") skip.current.previous();
-        else if (typeof value === "number" && Number.isFinite(value)) {
-          const known = tracksRef.current[orderRef.current[positionRef.current]]?.duration;
-          audio.currentTime = seekTarget(0, value, songLength(audio.duration, known));
-        } else return false;
-        return true;
-      },
-      handBack: (value: unknown) => {
-        const back = readHandBack(value, orderRef.current.length);
-        return back ? bridge.current(back) : false;
-      },
-      closeOverlay: () => {
-        if (closeTopOverlay()) return true;
-        const dialogs = document.querySelectorAll("dialog[open]");
-        const top = dialogs[dialogs.length - 1] as HTMLDialogElement | undefined;
-        if (top) {
-          top.close();
-          return true;
-        }
-        return false;
-      },
-    };
-    return () => {
-      delete window.soundscapePlayer;
-    };
-  }, [audioRef, handing, optionsRef]);
+  usePlayerBridge({
+    away,
+    audioRef,
+    tracksRef,
+    orderRef,
+    positionRef,
+    repeatRef,
+    optionsRef,
+    handing,
+    skip,
+    handBack: bridge,
+  });
 
   useEffect(() => {
     if (sleep?.kind !== "time") return;
@@ -410,19 +337,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   useSavedQueue(tracks, order, position, audioRef, pendingTime);
 
-  function remember() {
-    savePlayMode(shuffleRef.current, repeatRef.current);
-  }
-
-  function arrange(nextTracks: PlayerTrack[], nextOrder: number[], index: number) {
-    tracksRef.current = nextTracks;
-    orderRef.current = nextOrder;
-    positionRef.current = index;
-    setTracks(nextTracks);
-    setOrder(nextOrder);
-    setPosition(index);
-  }
-
   function moveTo(index: number) {
     if (handOver(index)) return;
     arrange(tracksRef.current, orderRef.current, index);
@@ -436,12 +350,12 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       start(list[order[index]]);
       return;
     }
-    const inPlayOrder = order.map((at) => list[at]);
-    const from = Math.max(0, index - HAND_BACK_BEFORE);
     sendTo(target, {
       do: "take",
-      tracks: inPlayOrder.slice(from, from + MOST_HANDED).map(handed),
-      position: index - from,
+      ...handedWindow(
+        order.map((at) => list[at]),
+        index,
+      ),
       time: 0,
       playing: true,
     }).then((failure) => {
@@ -555,9 +469,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function applyLocalShuffle(on: boolean) {
-    shuffleRef.current = on;
     setShuffle(on);
-    remember();
     if (orderRef.current.length < 2) return;
     if (on) {
       arrange(tracksRef.current, shuffleAfter(orderRef.current, positionRef.current), positionRef.current);
@@ -571,9 +483,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const device = away.current.device;
     const nextOn = !(device?.state.shuffle ?? shuffleRef.current);
     if (device) {
-      shuffleRef.current = nextOn;
       setShuffle(nextOn);
-      remember();
       away.current.send({ do: "shuffle", on: nextOn });
       return;
     }
@@ -635,11 +545,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     autoplayOption: options.autoplay,
     hasAwayDevice: away.current.device !== null,
     playAll,
-    onResetShuffle: () => {
-      shuffleRef.current = false;
-      setShuffle(false);
-      remember();
-    },
+    onResetShuffle: () => setShuffle(false),
     arrange,
     onRefillErrorSchedule: () => skip.current.refill,
   });
@@ -679,9 +585,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   function cycleRepeat() {
     const device = away.current.device;
     const nextMode = nextRepeat(device?.state.repeat ?? repeatRef.current);
-    repeatRef.current = nextMode;
     setRepeat(nextMode);
-    remember();
     if (device) away.current.send({ do: "repeat", mode: nextMode });
   }
 
@@ -713,55 +617,19 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function deviceState(): DeviceState {
-    const audio = audioRef.current;
-    const track = tracksRef.current[orderRef.current[positionRef.current]];
-    if (!audio || !track) return { ...idleState(), blocked: blocked.current };
-    const length = songLength(audio.duration, track.duration);
-    const playing = Boolean(audio.currentSrc) && !audio.paused && !audio.ended;
-    return {
-      track: {
-        trackId: track.trackId,
-        title: track.title,
-        artist: track.artist,
-        album: track.album ?? null,
-        cover: track.cover ?? null,
-        songId: track.songId ?? null,
-        albumHref: albumPage(track),
-        artistHref: artistPage(track),
-      },
-      playing,
-      loading: playing && audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA,
-      time: pendingTime.current || (Number.isFinite(audio.currentTime) ? audio.currentTime : 0),
-      duration: Number.isFinite(length) && length > 0 ? length : null,
-      volume: savedVolume(localStorage.getItem("soundscape-volume")),
+    return localDeviceState({
+      audio: audioRef.current,
+      tracks: tracksRef.current,
+      order: orderRef.current,
+      position: positionRef.current,
+      pendingTime: pendingTime.current,
       blocked: blocked.current,
       shuffle: shuffleRef.current,
       repeat: repeatRef.current,
-      sleep:
-        sleepRef.current?.kind === "song"
-          ? { kind: "song" }
-          : sleepRef.current?.kind === "time"
-            ? { kind: "time", left: Math.max(0, (sleepRef.current.until - Date.now()) / 1000) }
-            : null,
-      upNext: orderRef.current
-        .slice(positionRef.current + 1, positionRef.current + 1 + MOST_UP_NEXT)
-        .map((index) => tracksRef.current[index])
-        .filter(Boolean)
-        .map((next) => ({ trackId: next.trackId, title: next.title, artist: next.artist })),
-    };
-  }
-
-  function handOff() {
-    const audio = audioRef.current;
-    const inPlayOrder = orderRef.current.map((index) => tracksRef.current[index]).filter(Boolean);
-    if (inPlayOrder.length === 0) return null;
-    const from = Math.max(0, positionRef.current - HAND_BACK_BEFORE);
-    return {
-      tracks: inPlayOrder.slice(from, from + MOST_HANDED).map(handed),
-      position: positionRef.current - from,
-      time: pendingTime.current || audio?.currentTime || 0,
-      playing: true,
-    };
+      sleep: sleepRef.current,
+      volume: savedVolume(localStorage.getItem("soundscape-volume")),
+      now: Date.now(),
+    });
   }
 
   async function moveMusicTo(to: string) {
@@ -771,7 +639,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       setFollowing(to);
       return null;
     }
-    const handed = handOff();
+    const handed = handOffQueue(
+      { tracks: tracksRef.current, order: orderRef.current, position: positionRef.current },
+      pendingTime.current || audioRef.current?.currentTime || 0,
+    );
     if (!handed) return "Nothing is playing here to send.";
     const failure = await link.send(to, { do: "take", ...handed });
     if (!failure) {
@@ -804,9 +675,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       return;
     }
     if (command.do === "repeat") {
-      repeatRef.current = command.mode;
       setRepeat(command.mode);
-      remember();
       return;
     }
     if (command.do === "sleep") {
@@ -1038,9 +907,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function markSaved(track: PlayerTrack, savedTrackId: string, savedArtist?: string) {
-    const nextTracks = tracksRef.current.map((each) => savedTrack(track, each, savedTrackId, savedArtist));
-    tracksRef.current = nextTracks;
-    setTracks(nextTracks);
+    replaceTracks(tracksRef.current.map((each) => savedTrack(track, each, savedTrackId, savedArtist)));
   }
 
   function withTrackInfo(track: PlayerTrack, info: TrackInfo) {
@@ -1053,10 +920,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       changed = true;
       return next;
     });
-    if (changed) {
-      tracksRef.current = nextTracks;
-      setTracks(nextTracks);
-    }
+    if (changed) replaceTracks(nextTracks);
     return updated ?? track;
   }
 
@@ -1220,55 +1084,16 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
                 />
               }
               transport={
-                <div className="player-skip">
-                  <button
-                    type="button"
-                    className="icon-button player-toggle"
-                    aria-label="Shuffle"
-                    aria-pressed={shuffle}
-                    title={shuffle ? "Shuffle is on (S)" : "Shuffle is off (S)"}
-                    onClick={toggleShuffle}
-                  >
-                    <ShuffleIcon size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Previous song"
-                    title="Previous song (Shift+←)"
-                    onClick={previousGuarded}
-                  >
-                    <PreviousIcon />
-                  </button>
-                  <PlayPauseButton audio={audioRef} active={showTheater} />
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Next song"
-                    title="Next song (Shift+→)"
-                    onClick={nextGuarded}
-                    disabled={!hasNext}
-                  >
-                    <NextIcon />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button player-toggle"
-                    data-repeat={repeat}
-                    aria-label={
-                      repeat === "off"
-                        ? "Repeat is off"
-                        : repeat === "all"
-                          ? "Repeating the queue"
-                          : "Repeating this song"
-                    }
-                    aria-pressed={repeat !== "off"}
-                    title="Cycle repeat (R)"
-                    onClick={cycleRepeat}
-                  >
-                    <RepeatIcon size={18} one={repeat === "one"} />
-                  </button>
-                </div>
+                <TransportButtons
+                  shuffle={shuffle}
+                  repeat={repeat}
+                  onShuffle={toggleShuffle}
+                  onPrevious={previousGuarded}
+                  onNext={nextGuarded}
+                  onRepeat={cycleRepeat}
+                  nextDisabled={!hasNext}
+                  play={<PlayPauseButton audio={audioRef} active={showTheater} />}
+                />
               }
               actions={
                 <>
