@@ -6,15 +6,15 @@
 
 A self-hosted music tracker and player for Navidrome, Jellyfin, and any ListenBrainz-compatible player. Built with Next.js and PostgreSQL.
 
-Companion apps: [Linux Desktop](https://github.com/novakr12/soundscape-desktop) · [Android](https://github.com/novakr12/soundscape-android)
+Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundscape-desktop) · [Android](https://github.com/novakr12/soundscape-android)
 
 ## Features
 
 - **Tracking & stats**: live plays, charts, leaderboards, friends, new-release radar, yearly recaps, and Last.fm import/scrobbling.
-- **Player**: Navidrome full-song streaming (with Deezer/Apple Music previews as fallback), ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer.
-- **Now Playing & lyrics**: full-screen theater view with ambient cover tint and synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)).
+- **Player**: Navidrome full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer.
+- **Now Playing & lyrics**: full-screen theater view with ambient cover tint, synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)), quick finder, and light/dark themes.
 - **Queue & radio**: drag-and-drop queue reordering, save queue as a Navidrome playlist, and song/artist radio.
-- **Devices & listening parties**: remote playback and queue handoff across browsers, Linux Desktop, and Android, plus synced listening parties.
+- **Devices & listening parties**: remote playback and queue handoff across browsers, Desktop, and Android, plus synced listening parties.
 - **Notifications**: browser and mobile push notifications for followers, releases, milestones, and weekly recaps (requires HTTPS).
 
 ## Run it
@@ -53,7 +53,7 @@ Open the app, sign up, and follow **Connect** to link your player or Navidrome (
 | `npm test` / `npm run test:api` / `npm run test:e2e`                             | Unit / API / Playwright smoke tests (`BASE_URL`)       |
 | `npm run lint` / `npm run format` / `npm run typecheck`                          | Biome lint/format and TypeScript check                 |
 | `npm run db:covers` / `db:albums` / `db:genres` / `db:photos` / `db:artist-info` | Backfill covers, albums, genres, photos, and bios      |
-| `npm run db:dedupe`                                                              | Find or remove duplicate pl--ays (`--apply` to delete) |
+| `npm run db:dedupe`                                                              | Find or remove duplicate plays (`--apply` to delete)   |
 | `scripts/update.sh`                                                              | Pull, rebuild, and restart production                  |
 | `scripts/backup.sh` / `scripts/restore.sh <file>`                                | Back up or restore data                                |
 
