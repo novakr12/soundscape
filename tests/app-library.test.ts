@@ -9,6 +9,8 @@ describe("the app's library", () => {
     assert.deepEqual(readNode("albums:added"), { kind: "albums", order: "added" });
     assert.deepEqual(readNode("albums:played"), { kind: "albums", order: "played" });
     assert.deepEqual(readNode("album:al-1"), { kind: "album", id: "al-1" });
+    assert.deepEqual(readNode("libraries"), { kind: "libraries" });
+    assert.deepEqual(readNode("library:2"), { kind: "library", id: "2" });
     assert.deepEqual(readNode("playlist:pl-1"), { kind: "playlist", id: "pl-1" });
     assert.deepEqual(readNode("playlists"), { kind: "playlists" });
     assert.deepEqual(readNode("shuffle"), { kind: "shuffle" });
@@ -17,6 +19,7 @@ describe("the app's library", () => {
   it("turns away anything else", () => {
     assert.equal(readNode("albums:year"), null);
     assert.equal(readNode("album:"), null);
+    assert.equal(readNode("library:"), null);
     assert.equal(readNode("album:../../rest"), null);
     assert.equal(readNode("album:a:b"), null);
     assert.equal(readNode("artist:x"), null);

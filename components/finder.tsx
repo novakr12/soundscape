@@ -59,7 +59,7 @@ export default function Finder({ username, admin }: { username: string | null; a
       setOpen(true);
     };
     const pressed = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "p") {
         event.preventDefault();
         if (dialog.current?.open) close();
         else show("");

@@ -6,6 +6,8 @@ import {
   findNavidromeAlbum,
   getAlbumCards,
   getAllAlbumCards,
+  getAllLibrarySongs,
+  getLibraries,
   getNavidromeAlbum,
   getPlaylistSongs,
   getPlaylists,
@@ -31,6 +33,8 @@ export type LibraryNode =
   | { kind: "root" }
   | { kind: "albums"; order: Extract<AlbumOrder, "added" | "played" | "album"> }
   | { kind: "album"; id: string }
+  | { kind: "libraries" }
+  | { kind: "library"; id: string }
   | { kind: "playlists" }
   | { kind: "playlist"; id: string }
   | { kind: "shuffle" };
@@ -55,6 +59,7 @@ function folder(node: string, title: string, subtitle: string | null, cover: str
 
 export function readNode(text: string | null): LibraryNode | null {
   if (!text || text === "root") return { kind: "root" };
+  if (text === "libraries") return { kind: "libraries" };
   if (text === "playlists") return { kind: "playlists" };
   if (text === "shuffle") return { kind: "shuffle" };
   if (text === "albums:added" || text === "albums:played" || text === "albums:album") {
@@ -63,6 +68,7 @@ export function readNode(text: string | null): LibraryNode | null {
   const [kind, id, ...rest] = text.split(":");
   if (rest.length > 0 || !id || !isSongId(id)) return null;
   if (kind === "album") return { kind: "album", id };
+  if (kind === "library") return { kind: "library", id };
   if (kind === "playlist") return { kind: "playlist", id };
   return null;
 }
@@ -90,6 +96,20 @@ async function pageFor(server: Navidrome, node: LibraryNode): Promise<Omit<Libra
         folder(`album:${album.id}`, album.name, album.artist, navidromeCover(album.coverArt) ?? null, true),
       ),
     };
+  }
+  if (node.kind === "libraries") {
+    const libraries = await getLibraries(server);
+    return {
+      title: "Folders",
+      items: libraries.map((lib) => folder(`library:${lib.id}`, lib.name, "Navidrome library", null, true)),
+    };
+  }
+  if (node.kind === "library") {
+    const libraries = await getLibraries(server);
+    const lib = libraries.find((entry) => entry.id === node.id);
+    if (!lib) return null;
+    const songs = await getAllLibrarySongs(server, lib.id);
+    return { title: lib.name, items: await songsOf(songs) };
   }
   if (node.kind === "playlists") {
     const playlists = await getPlaylists(server);

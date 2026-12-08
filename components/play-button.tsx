@@ -4,7 +4,15 @@ import { useRef, useState } from "react";
 import { type PlayerTrack, useCurrentTrackId, usePlayerActions } from "./player";
 import PlaylistPicker from "./playlist-picker";
 
-export default function PlayButton({ track, onPlay }: { track: PlayerTrack; onPlay?: () => void }) {
+export default function PlayButton({
+  track,
+  onPlay,
+  onRemoveFromPlaylist,
+}: {
+  track: PlayerTrack;
+  onPlay?: () => void;
+  onRemoveFromPlaylist?: () => Promise<void> | void;
+}) {
   const { play, playNext, addToQueue } = usePlayerActions();
   const currentTrackId = useCurrentTrackId();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -23,6 +31,16 @@ export default function PlayButton({ track, onPlay }: { track: PlayerTrack; onPl
     setNote(message);
     if (menu.current) menu.current.open = false;
     setTimeout(() => setNote(null), 4000);
+  }
+
+  async function removeFromPlaylist() {
+    if (!onRemoveFromPlaylist) return;
+    try {
+      await onRemoveFromPlaylist();
+      finished("Removed from playlist");
+    } catch (err) {
+      finished(err instanceof Error ? err.message : "Couldn't remove song");
+    }
   }
 
   return (
@@ -57,6 +75,11 @@ export default function PlayButton({ track, onPlay }: { track: PlayerTrack; onPl
                 <button type="button" onClick={() => setPicking(true)}>
                   Add to playlist…
                 </button>
+                {onRemoveFromPlaylist && (
+                  <button type="button" onClick={removeFromPlaylist}>
+                    Remove from playlist
+                  </button>
+                )}
               </>
             )}
           </div>

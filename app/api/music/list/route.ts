@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { toMusicSongs } from "@/lib/music";
 import { songOrder, sortSongs } from "@/lib/music-sort";
-import { getNavidrome, NavidromeError } from "@/lib/navidrome";
-import { findNavidromeArtist, getNavidromeArtist, getPlaylistSongs, getSongsOfAlbums } from "@/lib/navidrome-library";
+import { getNavidrome, isSongId, NavidromeError } from "@/lib/navidrome";
+import {
+  findNavidromeArtist,
+  getAllLibrarySongs,
+  getNavidromeArtist,
+  getPlaylistSongs,
+  getSongsOfAlbums,
+} from "@/lib/navidrome-library";
 import { currentUserId } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +40,13 @@ export async function GET(request: Request) {
         songs: await toMusicSongs(order ? sortSongs(raw, order) : raw, { library }),
       });
     }
-    return NextResponse.json({ error: "Specify playlist or artist" }, { status: 400 });
+    if (library && isSongId(library)) {
+      const raw = await getAllLibrarySongs(server, library);
+      return NextResponse.json({
+        songs: await toMusicSongs(sortSongs(raw, order), { library }),
+      });
+    }
+    return NextResponse.json({ error: "Specify playlist, artist, or library" }, { status: 400 });
   } catch (error) {
     if (!(error instanceof NavidromeError)) throw error;
     return NextResponse.json({ error: error.message }, { status: 502 });

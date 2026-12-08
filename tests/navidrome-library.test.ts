@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { byDiscAndTrack, dedupeAlbumCards, parseTrackNumber } from "../lib/navidrome-library";
+import { byDiscAndTrack, dedupeAlbumCards, extractPlaylistId, parseTrackNumber } from "../lib/navidrome-library";
 
 describe("parseTrackNumber", () => {
   it("extracts positive integers from numbers and numeric or slash strings", () => {
@@ -49,5 +49,14 @@ describe("byDiscAndTrack", () => {
       unordered.sort(byDiscAndTrack).map((song) => song.title),
       ["Track One", "Track Two", "Track Ten", "Alpha Untagged", "Bonus Untagged", "Disc 2 Opener"],
     );
+  });
+});
+
+describe("extractPlaylistId", () => {
+  it("accepts valid playlist ids and rejects invalid values", () => {
+    assert.equal(extractPlaylistId("pl-1"), "pl-1");
+    assert.equal(extractPlaylistId(42), null);
+    assert.equal(extractPlaylistId("../bad"), null);
+    assert.equal(extractPlaylistId(""), null);
   });
 });

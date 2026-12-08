@@ -278,6 +278,91 @@
   font-variant-numeric: tabular-nums;
 }
 
+.playlist-create {
+  margin: 0 0 0.5rem;
+}
+
+.playlist-create-trigger,
+.playlist-add-toggle {
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.playlist-create-trigger:hover,
+.playlist-add-toggle:hover {
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+
+.playlist-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.playlist-create-form input {
+  width: 100%;
+  font-size: 0.85rem;
+}
+
+.playlist-create-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.playlist-create-actions button {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.playlist-add-panel {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.playlist-add-box {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.playlist-add-box input {
+  width: 100%;
+}
+
+.playlist-add-results {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.playlist-add-results li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 16%, transparent);
+}
+
+.playlist-add-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.playlist-add-meta > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 1399px) {
   .player {
     grid-template-columns: minmax(12rem, 1fr) minmax(13rem, 1.15fr) auto;

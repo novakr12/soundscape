@@ -583,7 +583,7 @@ describe("player", () => {
         Object.keys(input).some((key) => key.startsWith("__reactProps")),
       ),
     );
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Control+p");
     const finder = page.getByRole("dialog", { name: "Find" });
     await finder.waitFor();
     await finder.getByRole("combobox").fill("First Ligt");
@@ -640,7 +640,7 @@ describe("player", () => {
     await finder.getByRole("option", { name: /Settings.*Page$/, selected: true }).waitFor();
     await page.keyboard.press("Enter");
     await page.waitForURL(/\/settings$/);
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Control+p");
     await finder.waitFor();
     await page.keyboard.press("Escape");
     await finder.waitFor({ state: "hidden" });

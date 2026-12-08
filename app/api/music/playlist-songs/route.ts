@@ -1,21 +1,35 @@
 import { NextResponse } from "next/server";
 import { checkFullSong, getNavidrome, isSongId, NavidromeError } from "@/lib/navidrome";
-import { addToPlaylist, createPlaylistWith, getPlaylists } from "@/lib/navidrome-library";
-import { currentUserId } from "@/lib/session";
+import {
+  addToPlaylist,
+  createPlaylist,
+  createPlaylistWith,
+  getPlaylists,
+  removeFromPlaylist,
+} from "@/lib/navidrome-library";
+import { sessionOrTokenUser } from "@/lib/token-auth";
 
 export const dynamic = "force-dynamic";
 
 const LONGEST_NAME = 100;
 const NOT_CONNECTED = "Connect Navidrome on the Connect page to use playlists";
 
-export async function GET() {
-  const userId = await currentUserId();
+async function resolveSongId(userId: string, trackId: string, songId: string | null): Promise<string | null> {
+  if (songId) return songId;
+  if (!trackId) return null;
+  return (await checkFullSong(userId, trackId)).songId ?? null;
+}
+
+export async function GET(request: Request) {
+  const userId = await sessionOrTokenUser(request);
   if (!userId) return NextResponse.json({ error: "Log in to see your playlists" }, { status: 401 });
   const server = await getNavidrome(userId);
   if (!server) return NextResponse.json({ error: NOT_CONNECTED }, { status: 409 });
   try {
     const playlists = await getPlaylists(server);
-    return NextResponse.json({ playlists: playlists.map(({ id, name }) => ({ id, name })) });
+    return NextResponse.json({
+      playlists: playlists.map(({ id, name, songCount }) => ({ id, name, songCount })),
+    });
   } catch (error) {
     if (!(error instanceof NavidromeError)) throw error;
     return NextResponse.json({ error: error.message }, { status: 502 });
@@ -23,25 +37,57 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const userId = await currentUserId();
+  const userId = await sessionOrTokenUser(request);
   if (!userId) return NextResponse.json({ error: "Log in to change playlists" }, { status: 401 });
   const body = await request.json().catch(() => null);
   const trackId = typeof body?.trackId === "string" ? body.trackId : "";
+  const rawSongId = typeof body?.songId === "string" && isSongId(body.songId) ? body.songId : null;
   const playlistId = typeof body?.playlistId === "string" && isSongId(body.playlistId) ? body.playlistId : null;
   const name = typeof body?.name === "string" ? body.name.trim().slice(0, LONGEST_NAME) : "";
-  if (!trackId || (!playlistId && !name)) {
-    return NextResponse.json({ error: "Choose a song and a playlist" }, { status: 400 });
+  const hasSong = Boolean(rawSongId || trackId);
+
+  if (!((!playlistId && !hasSong && name) || (playlistId && hasSong) || (!playlistId && name && hasSong))) {
+    return NextResponse.json({ error: "Choose a song or enter a playlist name" }, { status: 400 });
+  }
+
+  const server = await getNavidrome(userId);
+  if (!server) return NextResponse.json({ error: NOT_CONNECTED }, { status: 409 });
+
+  try {
+    if (!playlistId && !hasSong && name) {
+      const id = await createPlaylist(server, name);
+      return NextResponse.json({ status: "ok", playlist: id ? { id, name } : { name } });
+    }
+
+    const songId = await resolveSongId(userId, trackId, rawSongId);
+    if (!songId) return NextResponse.json({ error: "This song isn't in your Navidrome" }, { status: 404 });
+
+    if (playlistId) {
+      await addToPlaylist(server, playlistId, songId);
+      return NextResponse.json({ status: "ok", playlistId });
+    }
+
+    const id = await createPlaylistWith(server, name, songId);
+    return NextResponse.json({ status: "ok", playlist: id ? { id, name } : { name } });
+  } catch (error) {
+    if (!(error instanceof NavidromeError)) throw error;
+    return NextResponse.json({ error: error.message }, { status: 502 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const userId = await sessionOrTokenUser(request);
+  if (!userId) return NextResponse.json({ error: "Log in to change playlists" }, { status: 401 });
+  const body = await request.json().catch(() => null);
+  const playlistId = typeof body?.playlistId === "string" && isSongId(body.playlistId) ? body.playlistId : null;
+  const songIndex = body?.songIndex;
+  if (!playlistId || typeof songIndex !== "number" || !Number.isInteger(songIndex) || songIndex < 0) {
+    return NextResponse.json({ error: "Choose a playlist and song to remove" }, { status: 400 });
   }
   const server = await getNavidrome(userId);
   if (!server) return NextResponse.json({ error: NOT_CONNECTED }, { status: 409 });
-  const songId =
-    typeof body?.songId === "string" && isSongId(body.songId)
-      ? body.songId
-      : ((await checkFullSong(userId, trackId)).songId ?? null);
-  if (!songId) return NextResponse.json({ error: "This song isn't in your Navidrome" }, { status: 404 });
   try {
-    if (playlistId) await addToPlaylist(server, playlistId, songId);
-    else await createPlaylistWith(server, name, songId);
+    await removeFromPlaylist(server, playlistId, songIndex);
     return NextResponse.json({ status: "ok" });
   } catch (error) {
     if (!(error instanceof NavidromeError)) throw error;

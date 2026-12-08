@@ -52,7 +52,7 @@ const GROUPS: { heading: string; items: Entry[] }[] = [
         action: "Quick finder",
         keys: (
           <>
-            <kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>/</kbd>
+            <kbd>Ctrl</kbd>+<kbd>P</kbd> or <kbd>/</kbd>
           </>
         ),
       },

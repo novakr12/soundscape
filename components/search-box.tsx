@@ -11,8 +11,8 @@ export default function SearchBox() {
         name="q"
         placeholder="Search"
         aria-label="Search songs, artists, albums and users"
-        aria-keyshortcuts="Control+K /"
-        title="Quick search: Ctrl+K or /"
+        aria-keyshortcuts="Control+P /"
+        title="Quick search: Ctrl+P or /"
         onFocus={(event) => {
           const text = event.currentTarget.value;
           event.currentTarget.blur();

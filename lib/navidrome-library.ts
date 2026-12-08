@@ -146,6 +146,41 @@ export async function getLibrarySongs(
 const SEARCH_POOL = 100;
 
 /** Searches Navidrome songs with punctuation fallbacks and ranks exact title matches first. */
+export async function getAllLibrarySongs(
+  server: Navidrome,
+  libraryId: string,
+  options?: { batchSize?: number; maxBatches?: number },
+): Promise<NavidromeSong[]> {
+  if (!isSongId(libraryId)) return [];
+  const batchSize = options?.batchSize ?? 500;
+  const maxBatches = options?.maxBatches ?? 10;
+  const seen = new Set<string>();
+  const all: NavidromeSong[] = [];
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const found = await getLibrarySongs(server, {
+      libraryId,
+      offset: batch * batchSize,
+      size: batchSize,
+    });
+    if (batch === 0 && found.length === 0) {
+      const albumIds = await getLibraryAlbums(server, {
+        libraryId,
+        order: "artist",
+        offset: 0,
+        size: batchSize,
+      });
+      return albumIds.length > 0 ? getSongsOfAlbums(server, albumIds) : [];
+    }
+    for (const song of found) {
+      if (seen.has(song.id)) continue;
+      seen.add(song.id);
+      all.push(song);
+    }
+    if (found.length < batchSize) break;
+  }
+  return all;
+}
+
 export async function searchLibrarySongs(
   server: Navidrome,
   query: string,
@@ -554,6 +589,17 @@ export async function getSongsOfAlbums(server: Navidrome, albumIds: string[], co
   return found.flat();
 }
 
+export function extractPlaylistId(value: unknown): string | null {
+  return typeof value === "string" && isSongId(value) ? value : null;
+}
+
+async function resolveCreatedPlaylistId(server: Navidrome, created: { playlist?: { id?: unknown } }, name: string) {
+  const direct = extractPlaylistId(created.playlist?.id);
+  if (direct) return direct;
+  const playlists = await getPlaylists(server);
+  return playlists.filter((playlist) => playlist.name === name).at(-1)?.id ?? null;
+}
+
 export async function addToPlaylist(server: Navidrome, playlistId: string, songId: string) {
   await call(server, "updatePlaylist", [
     ["playlistId", playlistId],
@@ -561,11 +607,24 @@ export async function addToPlaylist(server: Navidrome, playlistId: string, songI
   ]);
 }
 
-export async function createPlaylistWith(server: Navidrome, name: string, songId: string) {
-  await call(server, "createPlaylist", [
+export async function removeFromPlaylist(server: Navidrome, playlistId: string, songIndex: number) {
+  await call(server, "updatePlaylist", [
+    ["playlistId", playlistId],
+    ["songIndexToRemove", String(songIndex)],
+  ]);
+}
+
+export async function createPlaylist(server: Navidrome, name: string): Promise<string | null> {
+  const created = await call<{ playlist?: { id?: unknown } }>(server, "createPlaylist", [["name", name]]);
+  return resolveCreatedPlaylistId(server, created, name);
+}
+
+export async function createPlaylistWith(server: Navidrome, name: string, songId: string): Promise<string | null> {
+  const created = await call<{ playlist?: { id?: unknown } }>(server, "createPlaylist", [
     ["name", name],
     ["songId", songId],
   ]);
+  return resolveCreatedPlaylistId(server, created, name);
 }
 
 const PLAYLIST_BATCH = 50;
@@ -576,13 +635,9 @@ export async function createPlaylistWithSongs(server: Navidrome, name: string, s
     ["name", name],
     ...songIds.slice(0, PLAYLIST_BATCH).map((id): [string, string] => ["songId", id]),
   ]);
-  let playlistId =
-    typeof created.playlist?.id === "string" && isSongId(created.playlist.id) ? created.playlist.id : null;
+  let playlistId = extractPlaylistId(created.playlist?.id);
   if (songIds.length > PLAYLIST_BATCH) {
-    if (!playlistId) {
-      const playlists = await getPlaylists(server);
-      playlistId = playlists.filter((playlist) => playlist.name === name).at(-1)?.id ?? null;
-    }
+    if (!playlistId) playlistId = await resolveCreatedPlaylistId(server, created, name);
     if (!playlistId) throw new NavidromeError("Navidrome didn't return the new playlist.");
     for (let i = PLAYLIST_BATCH; i < songIds.length; i += PLAYLIST_BATCH) {
       await call(server, "updatePlaylist", [

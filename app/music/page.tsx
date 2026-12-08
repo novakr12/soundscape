@@ -1,6 +1,8 @@
 import Form from "next/form";
 import Link from "next/link";
+import CreatePlaylistForm from "@/components/create-playlist-form";
 import MusicList from "@/components/music-list";
+import PlaylistAddSongs from "@/components/playlist-add-songs";
 import { artistSearchQueries } from "@/lib/artist-catalog";
 import { type MusicSong, toMusicSongs } from "@/lib/music";
 import { libraryOrder, songOrder, sortChoices, sortSongs } from "@/lib/music-sort";
@@ -49,6 +51,7 @@ type Shown = {
   hasMore: boolean;
   libraryId?: string;
   playlistId?: string;
+  playlistIndices?: number[];
   albumId?: string;
   artistId?: string;
   subtitle?: string;
@@ -153,14 +156,17 @@ export default async function MusicPage({ searchParams }: Props) {
       const playlist = await getPlaylistSongs(server, params.playlist);
       if (playlist) {
         const order = songOrder(params.sort);
-        const all = sortSongs(playlist.songs, order);
+        const indexed = playlist.songs.map((song, playlistIndex) => ({ ...song, playlistIndex }));
+        const all = sortSongs(indexed, order);
         const from = (page - 1) * COLLECTION_PAGE_SIZE;
+        const slice = all.slice(from, from + COLLECTION_PAGE_SIZE);
         shown = {
           title: playlist.name,
-          songs: await toMusicSongs(all.slice(from, from + COLLECTION_PAGE_SIZE)),
+          songs: await toMusicSongs(slice),
           page,
           hasMore: all.length > from + COLLECTION_PAGE_SIZE,
           playlistId: params.playlist,
+          playlistIndices: slice.map((item) => item.playlistIndex),
           sort: order ?? "",
           firstNumber: from + 1,
           totalSongs: all.length,
@@ -207,13 +213,24 @@ export default async function MusicPage({ searchParams }: Props) {
           offset: (page - 1) * ALBUMS_PER_PAGE,
           size: ALBUMS_PER_PAGE + 1,
         });
+        let rawSongs = await getSongsOfAlbums(server, albums.slice(0, ALBUMS_PER_PAGE));
+        let hasMore = albums.length > ALBUMS_PER_PAGE;
+        if (rawSongs.length === 0 && page === 1 && library?.id) {
+          const direct = await getLibrarySongs(server, {
+            libraryId: library.id,
+            offset: 0,
+            size: PAGE_SIZE + 1,
+          });
+          hasMore = direct.length > PAGE_SIZE;
+          rawSongs = direct.slice(0, PAGE_SIZE);
+        }
         shown = {
           title: library?.name ?? "Library",
-          songs: await toMusicSongs(await getSongsOfAlbums(server, albums.slice(0, ALBUMS_PER_PAGE)), {
+          songs: await toMusicSongs(rawSongs, {
             library: library?.id,
           }),
           page,
-          hasMore: albums.length > ALBUMS_PER_PAGE,
+          hasMore,
           libraryId: library?.id,
           sort: order === "artist" ? "" : order,
           firstNumber: 1,
@@ -262,6 +279,7 @@ export default async function MusicPage({ searchParams }: Props) {
             </li>
           </ul>
           <h2>Playlists</h2>
+          <CreatePlaylistForm />
           {playlists.length === 0 ? (
             <p className="muted">No playlists in Navidrome yet.</p>
           ) : (
@@ -348,24 +366,33 @@ export default async function MusicPage({ searchParams }: Props) {
                   })}
                 </nav>
               )}
+              {shown.playlistId && (
+                <PlaylistAddSongs key={shown.playlistId} playlistId={shown.playlistId} playlistName={shown.title} />
+              )}
               {shown.unplayed !== 0 && (
                 <MusicList
                   songs={shown.songs}
                   firstNumber={shown.firstNumber}
                   autoplay={params.play === "1" && Boolean(shown.playlistId)}
                   download={shown.albumId || shown.playlistId ? shown.title : undefined}
+                  playlistId={shown.playlistId}
+                  playlistIndices={shown.playlistIndices}
                   shuffleAll={
                     shown.libraryId !== undefined && !shown.artistId && (shown.page > 1 || shown.hasMore)
                       ? { library: shown.libraryId, ...(shown.query ? { q: shown.query } : {}) }
                       : undefined
                   }
                   fullList={
-                    (shown.playlistId || shown.artistId) && (shown.page > 1 || shown.hasMore)
+                    ((shown.playlistId || shown.artistId) && (shown.page > 1 || shown.hasMore)) ||
+                    (shown.libraryId !== undefined &&
+                      !shown.artistId &&
+                      !shown.query &&
+                      (shown.page > 1 || shown.hasMore))
                       ? {
                           ...(shown.playlistId ? { playlist: shown.playlistId } : {}),
                           ...(shown.artistId ? { artist: shown.artistId } : {}),
                           ...(shown.libraryId ? { library: shown.libraryId } : {}),
-                          ...(shown.sort ? { sort: shown.sort } : {}),
+                          ...(shown.sort && (shown.playlistId || shown.artistId) ? { sort: shown.sort } : {}),
                         }
                       : undefined
                   }

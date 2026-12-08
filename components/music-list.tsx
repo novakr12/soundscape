@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { downloadTracks } from "@/lib/app-downloads";
 import type { MusicSong } from "@/lib/music";
@@ -37,6 +38,8 @@ export default function MusicList({
   shuffleAll,
   fullList,
   download,
+  playlistId,
+  playlistIndices,
 }: {
   songs: MusicSong[];
   download?: string;
@@ -44,11 +47,42 @@ export default function MusicList({
   autoplay?: boolean;
   shuffleAll?: { library?: string; q?: string };
   fullList?: FullList;
+  playlistId?: string;
+  playlistIndices?: number[];
 }) {
+  const router = useRouter();
   const { playAll, playFrom, shuffle, toggleShuffle } = usePlayer();
   const [busy, setBusy] = useState(false);
 
+  async function removeSong(songIndex: number) {
+    if (!playlistId) return;
+    const response = await fetch("/api/music/playlist-songs", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ playlistId, songIndex }),
+    });
+    const answer = (await response.json().catch(() => null)) as { error?: string } | null;
+    if (!response.ok) throw new Error(answer?.error ?? "Couldn't remove song");
+    router.refresh();
+  }
+
   async function play() {
+    if (shuffle && shuffleAll) {
+      setBusy(true);
+      try {
+        const query = new URLSearchParams();
+        if (shuffleAll.library) query.set("library", shuffleAll.library);
+        if (shuffleAll.q) query.set("q", shuffleAll.q);
+        const response = await fetch(`/api/music/shuffle?${query}`);
+        const answer = (await response.json().catch(() => null)) as { songs?: MusicSong[] } | null;
+        const everything = response.ok ? (answer?.songs ?? []) : [];
+        if (everything.length > 0) playAll(everything);
+        else playFrom(songs, Math.floor(Math.random() * songs.length));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (fullList) {
       setBusy(true);
       try {
@@ -60,23 +94,7 @@ export default function MusicList({
       }
       return;
     }
-    if (!shuffle || !shuffleAll) {
-      playFrom(songs, shuffle ? Math.floor(Math.random() * songs.length) : 0);
-      return;
-    }
-    setBusy(true);
-    try {
-      const query = new URLSearchParams();
-      if (shuffleAll.library) query.set("library", shuffleAll.library);
-      if (shuffleAll.q) query.set("q", shuffleAll.q);
-      const response = await fetch(`/api/music/shuffle?${query}`);
-      const answer = (await response.json().catch(() => null)) as { songs?: MusicSong[] } | null;
-      const everything = response.ok ? (answer?.songs ?? []) : [];
-      if (everything.length > 0) playAll(everything);
-      else playFrom(songs, Math.floor(Math.random() * songs.length));
-    } finally {
-      setBusy(false);
-    }
+    playFrom(songs, shuffle ? Math.floor(Math.random() * songs.length) : 0);
   }
   const started = useRef(false);
   const latest = useRef({ playFrom, shuffle, songs, fullList });
@@ -166,7 +184,13 @@ export default function MusicList({
               </span>
             </span>
             <span className="music-length muted">{length(song.duration)}</span>
-            <PlayButton track={song} onPlay={() => playFrom(songs, i)} />
+            <PlayButton
+              track={song}
+              onPlay={() => playFrom(songs, i)}
+              onRemoveFromPlaylist={
+                playlistId !== undefined ? () => removeSong(playlistIndices?.[i] ?? firstNumber - 1 + i) : undefined
+              }
+            />
           </li>
         )}
       />
