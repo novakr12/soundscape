@@ -1,7 +1,7 @@
 import { localDay } from "./time";
-import { getYearscape } from "./yearscape";
+import { getViewpoint } from "./viewpoint";
 
-export type YearscapeReady =
+export type ViewpointReady =
   | { ready: false }
   | {
       ready: true;
@@ -21,21 +21,21 @@ export function readyYear(now = new Date()): number | null {
   return null;
 }
 
-export async function yearscapeReady(userId: string, now = new Date()): Promise<YearscapeReady> {
+export async function viewpointReady(userId: string, now = new Date()): Promise<ViewpointReady> {
   const year = readyYear(now);
   if (year === null) return { ready: false };
-  const scape = await getYearscape(userId, year, now);
-  if (scape.plays === 0) return { ready: false };
-  const [artist] = scape.topArtists;
-  const [song] = scape.topSongs;
+  const viewpoint = await getViewpoint(userId, year, now);
+  if (viewpoint.plays === 0) return { ready: false };
+  const [artist] = viewpoint.topArtists;
+  const [song] = viewpoint.topSongs;
   return {
     ready: true,
     year,
-    plays: scape.plays,
-    listeningMs: Math.round(scape.listeningMs),
+    plays: viewpoint.plays,
+    listeningMs: Math.round(viewpoint.listeningMs),
     ...(artist ? { topArtist: artist.name } : {}),
     ...(song ? { topSong: { title: song.title, artist: song.artist } } : {}),
-    newArtists: scape.newArtists.length,
-    url: `/yearscape?year=${year}`,
+    newArtists: viewpoint.newArtists.length,
+    url: `/viewpoint?year=${year}`,
   };
 }

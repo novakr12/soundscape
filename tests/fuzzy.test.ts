@@ -80,6 +80,7 @@ describe("findPages", () => {
   it("finds a page by what's on it", () => {
     assert.deepEqual(labels("levelling"), ["Settings"]);
     assert.deepEqual(labels("lastfm"), ["Import"]);
+    assert.deepEqual(labels("wrapped"), ["Viewpoint"]);
     assert.deepEqual(labels("coer band"), []);
   });
 });

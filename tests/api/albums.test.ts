@@ -21,7 +21,7 @@ import { searchAlbums } from "../../lib/search";
 import { localDay } from "../../lib/time";
 import { createToken } from "../../lib/tokens";
 import { ensureTracklist } from "../../lib/tracklists";
-import { getYearscape } from "../../lib/yearscape";
+import { getViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
@@ -244,7 +244,7 @@ describe("albums", () => {
     assert.equal((await albumOf(guessed))?.title, "Real Album");
   });
 
-  it("finds albums in search, history rows, top albums and Yearscape", async () => {
+  it("finds albums in search, history rows, top albums and Viewpoint", async () => {
     const found = await searchAlbums(`${user.run} first`);
     assert.equal(found[0]?.albumId, albumId);
     assert.equal(found[0]?.artist, user.artist);
@@ -258,7 +258,7 @@ describe("albums", () => {
       [["First Album", user.artist, 3]],
     );
 
-    const scape = await getYearscape(user.userId, Number(localDay(new Date()).slice(0, 4)));
+    const scape = await getViewpoint(user.userId, Number(localDay(new Date()).slice(0, 4)));
     assert.deepEqual(scape.topAlbums.map((album) => album.title).slice(0, 1), ["First Album"]);
   });
 });

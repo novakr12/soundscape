@@ -9,7 +9,7 @@ import { importListens } from "../../lib/imports";
 import { sql } from "../../lib/postgres";
 import { searchArtists } from "../../lib/search";
 import { localDay } from "../../lib/time";
-import { getYearscape } from "../../lib/yearscape";
+import { getViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const user = testUser();
@@ -105,12 +105,12 @@ describe("artist photos", () => {
     assert.equal(searches.length, before + 2);
   });
 
-  it("shows the photo on the artist page, in search and in Yearscape", async () => {
+  it("shows the photo on the artist page, in search and in Viewpoint", async () => {
     assert.equal((await getArtist(artistIdFor(artist)))?.photo, PHOTO);
     const found = (await searchArtists(user.run)).find((a) => a.artistId === artistIdFor(artist));
     assert.equal(found?.cover, PHOTO);
     assert.equal(found?.photo, true);
-    const scape = await getYearscape(user.userId, Number(localDay(new Date()).slice(0, 4)));
+    const scape = await getViewpoint(user.userId, Number(localDay(new Date()).slice(0, 4)));
     const top = scape.topArtists.find((a) => a.name === artist);
     assert.equal(top?.cover, PHOTO);
     assert.equal(top?.photo, true);

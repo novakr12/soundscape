@@ -324,9 +324,9 @@ export default function AppSettings() {
         onChange={option("streak_reminder")}
       />
       <Toggle
-        label="Tell me in December when my Yearscape is ready"
-        checked={settings.yearscape_notification}
-        onChange={option("yearscape_notification")}
+        label="Tell me in December when my Viewpoint is ready"
+        checked={settings.viewpoint_notification}
+        onChange={option("viewpoint_notification")}
       />
       <Toggle
         label="Tell me when a new version of the app is out"

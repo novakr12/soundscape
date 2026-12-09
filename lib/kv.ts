@@ -8,7 +8,7 @@ export const keys = {
   lastfmProgress: (userId: string) => `lastfm:progress:${userId}`,
   listeningRecord: (userId: string) => `record:${userId}`,
   leaderboardAbove: (userId: string) => `leaderboard:above:${userId}`,
-  yearscape: (userId: string, year: number) => `yearscape:${userId}:${year}`,
+  viewpoint: (userId: string, year: number) => `viewpoint:${userId}:${year}`,
   waveformFull: (ownerId: string, songId: string) => `waveform:nd:${ownerId}:${songId}`,
   waveformPreview: (trackId: string) => `waveform:preview:${trackId}`,
   lastBackup: "backup:last",

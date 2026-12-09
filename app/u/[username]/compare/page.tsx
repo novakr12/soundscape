@@ -8,7 +8,7 @@ import { isPrivate } from "@/lib/privacy";
 import { requireUserId } from "@/lib/session";
 import { formatListeningTime, localDay } from "@/lib/time";
 import { userExists } from "@/lib/users";
-import type { Yearscape } from "@/lib/yearscape";
+import type { Viewpoint } from "@/lib/viewpoint";
 
 type Props = {
   params: Promise<{ username: string }>;
@@ -44,13 +44,13 @@ function ArtistRows({ artists, them }: { artists: ComparedArtist[]; them: string
   );
 }
 
-const stats = (scape: Yearscape) => [
-  scape.plays.toLocaleString("en"),
-  formatListeningTime(scape.listeningMs),
-  plural(scape.longestStreak?.days ?? 0, "day"),
-  scape.artists.toLocaleString("en"),
-  scape.songs.toLocaleString("en"),
-  scape.newArtists.length.toLocaleString("en"),
+const stats = (viewpoint: Viewpoint) => [
+  viewpoint.plays.toLocaleString("en"),
+  formatListeningTime(viewpoint.listeningMs),
+  plural(viewpoint.longestStreak?.days ?? 0, "day"),
+  viewpoint.artists.toLocaleString("en"),
+  viewpoint.songs.toLocaleString("en"),
+  viewpoint.newArtists.length.toLocaleString("en"),
 ];
 
 const STAT_LABELS = ["Plays", "Listening time", "Longest streak", "Artists", "Songs", "New artists"];
@@ -61,7 +61,7 @@ export default async function ComparePage({ params, searchParams }: Props) {
   const currentYear = Number(localDay(new Date()).slice(0, 4));
   const requested = Number((await searchParams).year);
   const year = Number.isInteger(requested) && requested >= 2000 && requested <= currentYear ? requested : currentYear;
-  if (username === viewer) redirect(`/yearscape?year=${year}`);
+  if (username === viewer) redirect(`/viewpoint?year=${year}`);
   const [exists, hidden] = await Promise.all([userExists(username), isPrivate(username)]);
   if (!exists || hidden) notFound();
 

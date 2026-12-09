@@ -15,7 +15,7 @@ const PAGES = [
   "/recommendations",
   "/mixes",
   "/stats",
-  "/yearscape",
+  "/viewpoint",
   "/import",
   "/export",
   "/connect",
@@ -111,11 +111,11 @@ describe("smoke test", () => {
     await open(new URL(page.url()).pathname);
   });
 
-  it("draws the now playing image and the Yearscape card", async () => {
+  it("draws the now playing image and the Viewpoint card", async () => {
     const nowPlaying = await page.request.get(`${BASE_URL}/u/${USERNAME}/now-playing.png`);
     assert.equal(nowPlaying.status(), 200);
     assert.equal(nowPlaying.headers()["content-type"], "image/png");
-    const card = await page.request.get(`${BASE_URL}/yearscape/card`);
+    const card = await page.request.get(`${BASE_URL}/viewpoint/card`);
     assert.equal(card.status(), 200);
     assert.equal(card.headers()["content-type"], "image/png");
   });
@@ -152,7 +152,7 @@ describe("smoke test", () => {
       notifications: true,
       weekly_recap: false,
       streak_reminder: false,
-      yearscape_notification: true,
+      viewpoint_notification: true,
       update_notice: true,
       discord: false,
       autostart: false,

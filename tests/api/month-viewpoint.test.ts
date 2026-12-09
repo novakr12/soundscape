@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { trackIdFor } from "../../lib/catalog";
 import { importListens } from "../../lib/imports";
 import { sql } from "../../lib/postgres";
-import { getMonthscape } from "../../lib/yearscape";
+import { getMonthViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const user = testUser();
@@ -33,7 +33,7 @@ after(async () => {
 
 describe("monthly recap", () => {
   it("counts the month in Belgrade time", async () => {
-    const scape = await getMonthscape(user.userId, "2025-08", now);
+    const scape = await getMonthViewpoint(user.userId, "2025-08", now);
     assert.equal(scape.plays, 4);
     assert.equal(scape.days.length, 31);
     assert.deepEqual(
@@ -50,9 +50,9 @@ describe("monthly recap", () => {
   });
 
   it("only counts artists first heard that month as new", async () => {
-    const scape = await getMonthscape(user.userId, "2025-08", now);
+    const scape = await getMonthViewpoint(user.userId, "2025-08", now);
     assert.deepEqual(scape.newArtists, [{ name: other, month: "2025-08" }]);
-    const july = await getMonthscape(user.userId, "2025-07", now);
+    const july = await getMonthViewpoint(user.userId, "2025-07", now);
     assert.deepEqual(
       july.newArtists.map((artist) => artist.name),
       [user.artist],
@@ -60,7 +60,7 @@ describe("monthly recap", () => {
   });
 
   it("shows each artist with the cover of their most played song", async () => {
-    const scape = await getMonthscape(user.userId, "2025-08", now);
+    const scape = await getMonthViewpoint(user.userId, "2025-08", now);
     assert.deepEqual(
       scape.topArtists.map((artist) => [artist.name, artist.cover]),
       [
@@ -71,12 +71,12 @@ describe("monthly recap", () => {
   });
 
   it("links to the months around it", async () => {
-    const august = await getMonthscape(user.userId, "2025-08", now);
+    const august = await getMonthViewpoint(user.userId, "2025-08", now);
     assert.equal(august.previous, "2025-07");
     assert.equal(august.next, "2025-09");
-    const july = await getMonthscape(user.userId, "2025-07", now);
+    const july = await getMonthViewpoint(user.userId, "2025-07", now);
     assert.equal(july.previous, undefined);
-    const current = await getMonthscape(user.userId, "2026-10", now);
+    const current = await getMonthViewpoint(user.userId, "2026-10", now);
     assert.equal(current.next, undefined);
     assert.equal(current.plays, 0);
   });

@@ -7,7 +7,7 @@ import { artistIdFor } from "../../lib/catalog";
 import { fillGenres, pickGenres } from "../../lib/genres";
 import { importListens } from "../../lib/imports";
 import { localDay } from "../../lib/time";
-import { getYearscape } from "../../lib/yearscape";
+import { getViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const user = testUser();
@@ -126,8 +126,8 @@ describe("genres", () => {
     assert.deepEqual(requests, ["/ws/2/artist"]);
   });
 
-  it("adds the top genres to Yearscape", async () => {
-    const scape = await getYearscape(user.userId, Number(localDay(new Date(Date.now() - 3_600_000)).slice(0, 4)));
+  it("adds the top genres to Viewpoint", async () => {
+    const scape = await getViewpoint(user.userId, Number(localDay(new Date(Date.now() - 3_600_000)).slice(0, 4)));
     assert.deepEqual(scape.topGenres, [
       { name: genre("pop"), plays: 3 },
       { name: genre("rock"), plays: 3 },

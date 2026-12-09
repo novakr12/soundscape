@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { DailyPlaysChart } from "@/components/stats-charts";
 import { requireUserId } from "@/lib/session";
 import { formatListeningTime, localDay } from "@/lib/time";
-import { getMonthscape } from "@/lib/yearscape";
+import { getMonthViewpoint } from "@/lib/viewpoint";
 import Discoveries from "../discoveries";
-import ScapeSummary, { plural } from "../scape-summary";
+import ViewpointSummary, { plural } from "../viewpoint-summary";
 
 type Props = { params: Promise<{ month: string }> };
 
@@ -29,10 +29,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `${monthLabel(await validMonth(params))} · Soundscape` };
 }
 
-export default async function MonthscapePage({ params }: Props) {
+export default async function MonthViewpointPage({ params }: Props) {
   const month = await validMonth(params);
   const userId = await requireUserId();
-  const scape = await getMonthscape(userId, month);
+  const scape = await getMonthViewpoint(userId, month);
   const year = month.slice(0, 4);
 
   const tiles = [
@@ -47,12 +47,12 @@ export default async function MonthscapePage({ params }: Props) {
   return (
     <>
       <p className="muted">
-        <Link href={`/yearscape?year=${year}`}>{year} Yearscape</Link>
+        <Link href={`/viewpoint?year=${year}`}>{year} Viewpoint</Link>
       </p>
       <h1>Your {monthLabel(month)}</h1>
       <nav className="year-links" aria-label="Months">
-        {scape.previous && <Link href={`/yearscape/${scape.previous}`}>‹ {monthLabel(scape.previous, false)}</Link>}
-        {scape.next && <Link href={`/yearscape/${scape.next}`}>{monthLabel(scape.next, false)} ›</Link>}
+        {scape.previous && <Link href={`/viewpoint/${scape.previous}`}>‹ {monthLabel(scape.previous, false)}</Link>}
+        {scape.next && <Link href={`/viewpoint/${scape.next}`}>{monthLabel(scape.next, false)} ›</Link>}
       </nav>
 
       {scape.plays === 0 ? (
@@ -68,7 +68,7 @@ export default async function MonthscapePage({ params }: Props) {
             ))}
           </div>
 
-          <ScapeSummary scape={scape} />
+          <ViewpointSummary viewpoint={scape} />
 
           <section className="chart-card">
             <h2>Day by day</h2>

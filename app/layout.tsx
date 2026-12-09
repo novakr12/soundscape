@@ -66,7 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <NavLink href="/recommendations">Recommendations</NavLink>
               <NavLink href="/mixes">Mixes</NavLink>
               <NavLink href="/stats">Stats</NavLink>
-              <NavLink href="/yearscape">Yearscape</NavLink>
+              <NavLink href="/viewpoint">Viewpoint</NavLink>
               <NavLink href="/import">Import</NavLink>
               <NavLink href="/export">Export</NavLink>
               <NavLink href="/connect">Connect</NavLink>

@@ -10,11 +10,11 @@ export default function ShareCard({ year }: { year: number }) {
     setBusy(true);
     setFailed(false);
     try {
-      const response = await fetch(`/yearscape/card?year=${year}`);
+      const response = await fetch(`/viewpoint/card?year=${year}`);
       if (!response.ok) throw new Error(`card ${response.status}`);
-      const file = new File([await response.blob()], `soundscape-${year}.png`, { type: "image/png" });
+      const file = new File([await response.blob()], `soundscape-viewpoint-${year}.png`, { type: "image/png" });
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `My ${year} Yearscape` }).catch(() => {});
+        await navigator.share({ files: [file], title: `My ${year} Viewpoint` }).catch(() => {});
       } else {
         const url = URL.createObjectURL(file);
         const link = document.createElement("a");

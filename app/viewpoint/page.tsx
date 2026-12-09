@@ -6,26 +6,26 @@ import { visibleFollowing } from "@/lib/feed";
 import { getNavidrome } from "@/lib/navidrome";
 import { requireUserId } from "@/lib/session";
 import { formatListeningTime, localDay } from "@/lib/time";
-import { getYearscape } from "@/lib/yearscape";
+import { getViewpoint } from "@/lib/viewpoint";
 import Discoveries from "./discoveries";
-import ScapeSummary, { plural } from "./scape-summary";
 import ShareCard from "./share-card";
+import ViewpointSummary, { plural } from "./viewpoint-summary";
 import YearPlaylist from "./year-playlist";
 
-export const metadata: Metadata = { title: "Yearscape · Soundscape" };
+export const metadata: Metadata = { title: "Viewpoint · Soundscape" };
 
 type Props = { searchParams: Promise<{ year?: string }> };
 
 const monthLabel = (month: string) =>
   new Date(`${month}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
 
-export default async function YearscapePage({ searchParams }: Props) {
+export default async function ViewpointPage({ searchParams }: Props) {
   const userId = await requireUserId();
   const currentYear = Number(localDay(new Date()).slice(0, 4));
   const requested = Number((await searchParams).year);
   const year = Number.isInteger(requested) && requested >= 2000 && requested <= currentYear ? requested : currentYear;
   const [scape, friends, navidrome] = await Promise.all([
-    getYearscape(userId, year),
+    getViewpoint(userId, year),
     visibleFollowing(userId),
     getNavidrome(userId),
   ]);
@@ -42,7 +42,7 @@ export default async function YearscapePage({ searchParams }: Props) {
 
   return (
     <>
-      <h1>Your {year} Yearscape</h1>
+      <h1>Your {year} Viewpoint</h1>
       {scape.years.length > 1 && (
         <nav className="year-links" aria-label="Years">
           {scape.years.map((other) =>
@@ -51,7 +51,7 @@ export default async function YearscapePage({ searchParams }: Props) {
                 {other}
               </strong>
             ) : (
-              <Link key={other} href={`/yearscape?year=${other}`} prefetch={false}>
+              <Link key={other} href={`/viewpoint?year=${other}`} prefetch={false}>
                 {other}
               </Link>
             ),
@@ -76,7 +76,7 @@ export default async function YearscapePage({ searchParams }: Props) {
             ))}
           </div>
 
-          <ScapeSummary scape={scape} />
+          <ViewpointSummary viewpoint={scape} />
 
           <section className="chart-card">
             <h2>Month by month</h2>
@@ -96,7 +96,7 @@ export default async function YearscapePage({ searchParams }: Props) {
                     <tr key={month.month}>
                       <td>
                         {month.plays > 0 ? (
-                          <Link href={`/yearscape/${month.month}`} prefetch={false}>
+                          <Link href={`/viewpoint/${month.month}`} prefetch={false}>
                             {monthLabel(month.month)}
                           </Link>
                         ) : (

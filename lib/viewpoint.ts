@@ -27,9 +27,9 @@ type Summary = {
   newArtists: { name: string; month: string }[];
 };
 
-export type Yearscape = Summary & { year: number; years: number[]; months: YearMonth[] };
+export type Viewpoint = Summary & { year: number; years: number[]; months: YearMonth[] };
 
-export type Monthscape = Summary & {
+export type MonthViewpoint = Summary & {
   month: string;
   previous?: string;
   next?: string;
@@ -206,16 +206,16 @@ async function fingerprint(userId: string, year: number) {
   return `${row.plays}:${row.hash}:${row.earlier}`;
 }
 
-export async function getYearscape(userId: string, year: number, now = new Date()): Promise<Yearscape> {
+export async function getViewpoint(userId: string, year: number, now = new Date()): Promise<Viewpoint> {
   const months = await playMonths(userId);
   const years = [...new Set([Number(localDay(now).slice(0, 4)), ...months.map((m) => Number(m.slice(0, 4)))])].sort(
     (a, b) => b - a,
   );
   const past = year < Number(localDay(now).slice(0, 4));
-  const key = keys.yearscape(userId, year);
+  const key = keys.viewpoint(userId, year);
   const print = `${await fingerprint(userId, year)}${past ? "" : `:${localDay(now)}`}`;
-  const cached = await getValue<{ print: string; scape: Omit<Yearscape, "years"> }>(key);
-  if (cached?.print === print) return { ...cached.scape, years };
+  const cached = await getValue<{ print: string; viewpoint: Omit<Viewpoint, "years"> }>(key);
+  if (cached?.print === print) return { ...cached.viewpoint, years };
 
   const from = startOfDay(`${year}-01-01`);
   const to = startOfDay(`${year + 1}-01-01`);
@@ -283,7 +283,7 @@ export async function getYearscape(userId: string, year: number, now = new Date(
     monthArtistRows.map((row) => [row.month as string, { name: row.name as string, plays: row.plays as number }]),
   );
 
-  const scape: Omit<Yearscape, "years"> = {
+  const viewpoint: Omit<Viewpoint, "years"> = {
     year,
     ...summary,
     months: Array.from({ length: 12 }, (_, i) => {
@@ -296,17 +296,17 @@ export async function getYearscape(userId: string, year: number, now = new Date(
       };
     }),
   };
-  await setValue(key, { print, scape }, CACHE_SECONDS);
-  return { ...scape, years };
+  await setValue(key, { print, viewpoint }, CACHE_SECONDS);
+  return { ...viewpoint, years };
 }
 
-export async function getMonthscape(userId: string, month: string, now = new Date()): Promise<Monthscape> {
+export async function getMonthViewpoint(userId: string, month: string, now = new Date()): Promise<MonthViewpoint> {
   const months = await playMonths(userId);
   const from = startOfDay(`${month}-01`);
   const to = startOfDay(`${shiftMonth(month, 1)}-01`);
   const { summary, dayPlays } = await summarizeRange(userId, from, to);
 
-  const days: Monthscape["days"] = [];
+  const days: MonthViewpoint["days"] = [];
   for (let day = `${month}-01`; day.startsWith(month); day = addDays(day, 1)) {
     days.push({ day, plays: dayPlays.get(day) ?? 0 });
   }

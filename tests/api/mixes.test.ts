@@ -198,7 +198,7 @@ describe("mixes", () => {
   });
 });
 
-describe("Yearscape playlist", () => {
+describe("Viewpoint playlist", () => {
   it("picks a year's most played songs", async () => {
     assert.deepEqual(
       (await yearTopSongs(listener.userId, 2024)).map((song) => song.title),

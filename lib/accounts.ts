@@ -19,6 +19,6 @@ export async function deleteAccount(userId: string): Promise<number> {
     keys.listeningRecord(userId),
     keys.leaderboardAbove(userId),
   );
-  await deleteValuesStartingWith(`yearscape:${userId}:`);
+  await deleteValuesStartingWith(`viewpoint:${userId}:`);
   return plays;
 }

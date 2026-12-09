@@ -46,7 +46,7 @@ export async function removeTestUser({ userId, artist }: ReturnType<typeof testU
     keys.listeningRecord(userId),
     keys.leaderboardAbove(userId),
   );
-  await deleteValuesStartingWith(`yearscape:${userId}:`);
+  await deleteValuesStartingWith(`viewpoint:${userId}:`);
 }
 
 export async function chartEntry(trackId: string, days = [localDay(new Date())]) {

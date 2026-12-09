@@ -34,7 +34,7 @@ export function finderPages(username: string | null, admin: boolean): FinderPage
     { label: "Recommendations", href: "/recommendations", words: "discover new releases similar" },
     { label: "Mixes", href: "/mixes", words: "daily mix" },
     { label: "Stats", href: "/stats", words: "statistics clock streak" },
-    { label: "Yearscape", href: "/yearscape", words: "year wrapped summary" },
+    { label: "Viewpoint", href: "/viewpoint", words: "year wrapped summary review" },
     { label: "Import", href: "/import", words: "listenbrainz lastfm spotify apple" },
     { label: "Export", href: "/export", words: "download backup" },
     { label: "Connect", href: "/connect", words: "navidrome jellyfin tokens scrobbler" },

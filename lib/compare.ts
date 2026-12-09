@@ -1,6 +1,6 @@
 import { sql } from "./postgres";
 import { startOfDay } from "./time";
-import { getYearscape, type Yearscape } from "./yearscape";
+import { getViewpoint, type Viewpoint } from "./viewpoint";
 
 const SHARED_SHOWN = 10;
 const ONLY_SHOWN = 5;
@@ -18,8 +18,8 @@ export type ComparedSong = {
 export type YearComparison = {
   year: number;
   years: number[];
-  mine: Yearscape;
-  theirs: Yearscape;
+  mine: Viewpoint;
+  theirs: Viewpoint;
   score: number | null;
   sharedArtistCount: number;
   sharedArtists: ComparedArtist[];
@@ -38,8 +38,8 @@ export async function compareYears(userId: string, otherId: string, year: number
   const from = startOfDay(`${year}-01-01`);
   const to = startOfDay(`${year + 1}-01-01`);
   const [mine, theirs, [summary]] = await Promise.all([
-    getYearscape(userId, year, now),
-    getYearscape(otherId, year, now),
+    getViewpoint(userId, year, now),
+    getViewpoint(otherId, year, now),
     sql`
       WITH per_artist AS (
         SELECT a.id, a.name, a.photo,

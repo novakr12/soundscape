@@ -38,7 +38,7 @@ after(async () => {
 });
 
 describe("comparing a year", () => {
-  it("puts both Yearscapes side by side with a taste match for that year", async () => {
+  it("puts both Viewpoints side by side with a taste match for that year", async () => {
     const comparison = await compareYears(me.userId, friend.userId, 2025, at("2026-10-27T12:00:00Z"));
     assert.equal(comparison.mine.plays, 4);
     assert.equal(comparison.theirs.plays, 3);
@@ -86,7 +86,7 @@ describe("comparing a year", () => {
       redirect: "manual",
     });
     assert.equal(self.status, 307);
-    assert.match(self.headers.get("location") ?? "", /\/yearscape\?year=2025$/);
+    assert.match(self.headers.get("location") ?? "", /\/viewpoint\?year=2025$/);
     const loggedOut = await fetch(`${BASE_URL}/u/${friend.userId}/compare`, { redirect: "manual" });
     assert.equal(loggedOut.status, 307);
   });

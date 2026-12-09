@@ -5,7 +5,7 @@ export const APP_OPTIONS = [
   "notifications",
   "weekly_recap",
   "streak_reminder",
-  "yearscape_notification",
+  "viewpoint_notification",
   "update_notice",
   "discord",
   "autostart",

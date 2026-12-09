@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { importListens } from "../../lib/imports";
 import { createToken } from "../../lib/tokens";
-import { readyYear, yearscapeReady } from "../../lib/yearscape-ready";
+import { readyYear, viewpointReady } from "../../lib/viewpoint-ready";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
@@ -14,7 +14,7 @@ const at = (date: string) => new Date(`${date}T12:00:00Z`);
 before(async () => {
   await createTestUser(listener.userId);
   await createTestUser(quiet.userId);
-  token = await createToken(listener.userId, "Yearscape test");
+  token = await createToken(listener.userId, "Viewpoint test");
   const play = (title: string, day: string, artist = listener.artist) => ({
     artist,
     title,
@@ -36,7 +36,7 @@ after(async () => {
   await closeConnections();
 });
 
-describe("Yearscape ready for the desktop app", () => {
+describe("Viewpoint ready for the desktop app", () => {
   it("is ready in December for this year and in January for last year", () => {
     assert.equal(readyYear(at("2024-12-01")), 2024);
     assert.equal(readyYear(at("2024-12-31")), 2024);
@@ -46,7 +46,7 @@ describe("Yearscape ready for the desktop app", () => {
   });
 
   it("sums up the year when it's ready", async () => {
-    const ready = await yearscapeReady(listener.userId, at("2024-12-05"));
+    const ready = await viewpointReady(listener.userId, at("2024-12-05"));
     assert.deepEqual(ready, {
       ready: true,
       year: 2024,
@@ -55,19 +55,19 @@ describe("Yearscape ready for the desktop app", () => {
       topArtist: listener.artist,
       topSong: { title: "Favourite", artist: listener.artist },
       newArtists: 2,
-      url: "/yearscape?year=2024",
+      url: "/viewpoint?year=2024",
     });
-    assert.equal((await yearscapeReady(listener.userId, at("2025-01-10"))).ready, true);
+    assert.equal((await viewpointReady(listener.userId, at("2025-01-10"))).ready, true);
   });
 
   it("stays quiet the rest of the year and for people with no plays", async () => {
-    assert.deepEqual(await yearscapeReady(listener.userId, at("2024-08-01")), { ready: false });
-    assert.deepEqual(await yearscapeReady(quiet.userId, at("2024-12-05")), { ready: false });
+    assert.deepEqual(await viewpointReady(listener.userId, at("2024-08-01")), { ready: false });
+    assert.deepEqual(await viewpointReady(quiet.userId, at("2024-12-05")), { ready: false });
   });
 
   it("answers the desktop app with its token", async () => {
-    assert.equal((await fetch(`${BASE_URL}/api/yearscape`)).status, 401);
-    const response = await fetch(`${BASE_URL}/api/yearscape`, { headers: { authorization: `Token ${token}` } });
+    assert.equal((await fetch(`${BASE_URL}/api/viewpoint`)).status, 401);
+    const response = await fetch(`${BASE_URL}/api/viewpoint`, { headers: { authorization: `Token ${token}` } });
     assert.equal(response.status, 200);
     assert.equal(typeof ((await response.json()) as { ready: unknown }).ready, "boolean");
   });

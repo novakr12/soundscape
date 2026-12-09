@@ -3,7 +3,7 @@ import { logoSvg } from "@/components/logo";
 import { FALLBACK, line, loadCovers, loadFonts, renderOg } from "@/lib/og";
 import { currentUserId } from "@/lib/session";
 import { formatListeningTime, localDay } from "@/lib/time";
-import { getYearscape } from "@/lib/yearscape";
+import { getViewpoint } from "@/lib/viewpoint";
 
 export const dynamic = "force-dynamic";
 
@@ -35,12 +35,12 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 export async function GET(request: Request) {
   const userId = await currentUserId();
-  if (!userId) return Response.json({ error: "Log in to make your Yearscape card" }, { status: 401 });
+  if (!userId) return Response.json({ error: "Log in to make your Viewpoint card" }, { status: 401 });
 
   const currentYear = Number(localDay(new Date()).slice(0, 4));
   const requested = Number(new URL(request.url).searchParams.get("year"));
   const year = Number.isInteger(requested) && requested >= 2000 && requested <= currentYear ? requested : currentYear;
-  const scape = await getYearscape(userId, year);
+  const scape = await getViewpoint(userId, year);
   const logo = `data:image/svg+xml;base64,${Buffer.from(logoSvg({ tile: false })).toString("base64")}`;
   const topSong = scape.topSongs[0];
   return renderOg(async () => {
@@ -71,7 +71,7 @@ export async function GET(request: Request) {
           <span style={{ ...line, marginLeft: "auto", maxWidth: 480, fontSize: 36, color: MUTED }}>{userId}</span>
         </div>
 
-        <span style={{ marginTop: 48, fontSize: 104, color: GREEN, lineHeight: 1.05 }}>{year} Yearscape</span>
+        <span style={{ marginTop: 48, fontSize: 104, color: GREEN, lineHeight: 1.05 }}>{year} Viewpoint</span>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 24, marginTop: 40 }}>
           <Stat label="Plays" value={scape.plays.toLocaleString("en")} />
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
         height: HEIGHT,
         fonts: loaded,
         headers: {
-          "Content-Disposition": `inline; filename="soundscape-${year}.png"`,
+          "Content-Disposition": `inline; filename="soundscape-viewpoint-${year}.png"`,
           "Cache-Control": "private, no-store",
         },
       },

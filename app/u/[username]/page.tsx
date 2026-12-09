@@ -74,7 +74,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
       {match && <TasteMatchCard match={match} />}
       {viewer && !isOwner && (
         <p>
-          <Link href={`${profilePath}/compare`}>Compare your Yearscapes</Link>
+          <Link href={`${profilePath}/compare`}>Compare your Viewpoints</Link>
         </p>
       )}
       {isOwner && (

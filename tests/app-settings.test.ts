@@ -21,7 +21,7 @@ const settings = {
   notifications: true,
   weekly_recap: false,
   streak_reminder: false,
-  yearscape_notification: true,
+  viewpoint_notification: true,
   update_notice: true,
   discord: false,
   autostart: false,

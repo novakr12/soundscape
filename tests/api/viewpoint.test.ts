@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { importListens } from "../../lib/imports";
 import { localDay } from "../../lib/time";
-import { getYearscape } from "../../lib/yearscape";
+import { getViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const user = testUser();
@@ -33,9 +33,9 @@ after(async () => {
   await closeConnections();
 });
 
-describe("Yearscape", () => {
+describe("Viewpoint", () => {
   it("counts the year in Belgrade time, including just after midnight on 1 January", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.equal(scape.plays, 7);
     assert.equal(scape.songs, 2);
     assert.equal(scape.artists, 2);
@@ -43,7 +43,7 @@ describe("Yearscape", () => {
   });
 
   it("ranks the top songs and artists", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.deepEqual(
       scape.topSongs.map((s) => [s.title, s.plays]),
       [
@@ -61,7 +61,7 @@ describe("Yearscape", () => {
   });
 
   it("breaks the year down by month", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.deepEqual(
       scape.months.map((m) => m.plays),
       [1, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0],
@@ -72,25 +72,25 @@ describe("Yearscape", () => {
   });
 
   it("finds the biggest day and the longest streak", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.deepEqual(scape.busiestDay, { day: `${year}-03-12`, plays: 3 });
     assert.deepEqual(scape.longestStreak, { days: 3, from: `${year}-03-10`, to: `${year}-03-12` });
   });
 
   it("only counts artists never played before as new", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.deepEqual(scape.newArtists, [{ name: newBand, month: `${year}-03` }]);
-    const next = await getYearscape(user.userId, thisYear);
+    const next = await getViewpoint(user.userId, thisYear);
     assert.deepEqual(next.newArtists, []);
   });
 
   it("adds up listening time, estimating unknown lengths from the average", async () => {
-    const scape = await getYearscape(user.userId, year);
+    const scape = await getViewpoint(user.userId, year);
     assert.equal(scape.listeningMs, 7 * 200_000);
   });
 
   it("is empty for a year without plays", async () => {
-    const scape = await getYearscape(user.userId, year - 5);
+    const scape = await getViewpoint(user.userId, year - 5);
     assert.equal(scape.plays, 0);
     assert.equal(scape.longestStreak, undefined);
     assert.equal(scape.busiestDay, undefined);
