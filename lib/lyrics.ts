@@ -1,6 +1,6 @@
 import { request } from "./http";
 import { getValue, setValue } from "./kv";
-import { fromLrclib, fromNavidrome, type LrclibHit, type Lyrics } from "./lyrics-text";
+import { fromLrclib, fromNavidrome, fromSubsonicLyrics, type LrclibHit, type Lyrics } from "./lyrics-text";
 import { call, getNavidrome, isSongId } from "./navidrome";
 import { sql } from "./postgres";
 
@@ -20,6 +20,20 @@ async function fromNavidromeFor(userId: string, songId: string) {
       [["id", songId]],
     );
     return fromNavidrome(answer.lyricsList?.structuredLyrics);
+  } catch {
+    return null;
+  }
+}
+
+async function fromClassicSubsonicFor(userId: string, query: LyricsQuery) {
+  const [server, facts] = await Promise.all([getNavidrome(userId), songFacts(query)]);
+  if (!server || !facts) return null;
+  try {
+    const answer = await call<{ lyrics?: { value?: unknown } }>(server, "getLyrics", [
+      ["artist", facts.artist],
+      ["title", facts.title],
+    ]);
+    return fromSubsonicLyrics(answer.lyrics);
   } catch {
     return null;
   }
@@ -69,7 +83,8 @@ export async function findLyrics(userId: string, query: LyricsQuery): Promise<Ly
   if (cached) return cached.lyrics;
   const lyrics =
     (query.songId && isSongId(query.songId) ? await fromNavidromeFor(userId, query.songId) : null) ??
-    (await fromLrclibFor(query));
+    (await fromLrclibFor(query)) ??
+    (await fromClassicSubsonicFor(userId, query));
   await setValue(key, { lyrics }, lyrics ? FOUND_SECONDS : MISSING_SECONDS);
   return lyrics;
 }

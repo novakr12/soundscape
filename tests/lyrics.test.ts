@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { currentLine, fromLrclib, fromNavidrome, parseLrc } from "../lib/lyrics-text";
+import { currentLine, fromLrclib, fromNavidrome, fromSubsonicLyrics, parseLrc } from "../lib/lyrics-text";
 
 describe("lyrics", () => {
   it("reads time-synced LRC lines, including repeated ones", () => {
@@ -66,5 +66,23 @@ describe("lyrics", () => {
     assert.equal(currentLine(lines, 2), 0);
     assert.equal(currentLine(lines, 6.5), 1);
     assert.equal(currentLine(lines, 100), 2);
+  });
+
+  it("reads classic Subsonic getLyrics responses as synced LRC or plain lines", () => {
+    assert.deepEqual(fromSubsonicLyrics({ value: "[00:04.50]Line one\n[00:08.00]Line two" }), {
+      synced: true,
+      lines: [
+        { at: 4.5, text: "Line one" },
+        { at: 8, text: "Line two" },
+      ],
+      source: "navidrome",
+    });
+    assert.deepEqual(fromSubsonicLyrics({ value: "First plain line\n\nSecond plain line" }), {
+      synced: false,
+      lines: [{ text: "First plain line" }, { text: "Second plain line" }],
+      source: "navidrome",
+    });
+    assert.equal(fromSubsonicLyrics({ value: "   \n " }), null);
+    assert.equal(fromSubsonicLyrics(undefined), null);
   });
 });

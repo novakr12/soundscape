@@ -569,7 +569,10 @@ export async function savePlaylist(server: Navidrome, name: string, songIds: str
     "getPlaylists",
   );
   const playlists = result.playlists?.playlist ?? [];
-  const existing = playlists.find((playlist) => playlist.name === name && playlist.owner === server.username);
+  const existing = playlists.find(
+    (playlist) =>
+      playlist.name === name && (!playlist.owner || playlist.owner.toLowerCase() === server.username.toLowerCase()),
+  );
   const target: [string, string] = existing ? ["playlistId", existing.id] : ["name", name];
   await call(server, "createPlaylist", [target, ...songIds.map((id): [string, string] => ["songId", id])]);
 }

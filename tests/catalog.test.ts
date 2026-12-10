@@ -100,8 +100,11 @@ describe("mainArtist and isSongId", () => {
 
   it("accepts safe song IDs and rejects invalid ones", () => {
     assert.equal(isSongId("song_123-abc"), true);
+    assert.equal(isSongId("al:123"), true);
+    assert.equal(isSongId("pl:45"), true);
     assert.equal(isSongId(""), false);
     assert.equal(isSongId("../secret"), false);
+    assert.equal(isSongId("a/b"), false);
     assert.equal(isSongId("a".repeat(65)), false);
   });
 });

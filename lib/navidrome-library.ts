@@ -131,16 +131,30 @@ export async function getLibrarySongs(
   server: Navidrome,
   options: { libraryId?: string; query?: string; offset: number; size: number },
 ) {
-  const params: [string, string][] = [
-    ["query", options.query?.trim() || '""'],
-    ["songCount", String(options.size)],
-    ["songOffset", String(options.offset)],
-    ["artistCount", "0"],
-    ["albumCount", "0"],
-  ];
-  if (options.libraryId && isSongId(options.libraryId)) params.push(["musicFolderId", options.libraryId]);
-  const result = await call<{ searchResult3?: { song?: RawSong[] } }>(server, "search3", params);
-  return songs(result.searchResult3?.song);
+  const trimmedQuery = options.query?.trim() ?? "";
+  const buildParams = (queryValue: string): [string, string][] => {
+    const params: [string, string][] = [
+      ["query", queryValue],
+      ["songCount", String(options.size)],
+      ["songOffset", String(options.offset)],
+      ["artistCount", "0"],
+      ["albumCount", "0"],
+    ];
+    if (options.libraryId && isSongId(options.libraryId)) params.push(["musicFolderId", options.libraryId]);
+    return params;
+  };
+  const result = await call<{ searchResult3?: { song?: RawSong[] } }>(
+    server,
+    "search3",
+    buildParams(trimmedQuery || '""'),
+  );
+  const found = songs(result.searchResult3?.song);
+  // OpenSubsonic (e.g. Gonic) lists all songs on empty query "", whereas Subsonic 1.x/Navidrome uses '""'.
+  if (!trimmedQuery && found.length === 0) {
+    const fallback = await call<{ searchResult3?: { song?: RawSong[] } }>(server, "search3", buildParams(""));
+    return songs(fallback.searchResult3?.song);
+  }
+  return found;
 }
 
 const SEARCH_POOL = 100;

@@ -4,14 +4,14 @@
 
 <h1 align="center">Soundscape</h1>
 
-A self-hosted music tracker and player for Navidrome, Jellyfin, and any ListenBrainz-compatible player. Built with Next.js and PostgreSQL.
+A self-hosted music tracker and player for Navidrome, OpenSubsonic servers (such as Gonic), Jellyfin, and any ListenBrainz-compatible player. Built with Next.js and PostgreSQL.
 
 Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundscape-desktop) · [Android](https://github.com/novakr12/soundscape-android)
 
 ## Features
 
 - **Tracking & stats**: live plays, charts, leaderboards, friends, new-release radar, yearly recaps, and Last.fm import/scrobbling.
-- **Player**: Navidrome full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer.
+- **Player**: Navidrome / OpenSubsonic full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer.
 - **Now Playing & lyrics**: full-screen theater view with ambient cover tint, synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)), quick finder, and light/dark themes.
 - **Queue & radio**: drag-and-drop queue reordering, save queue as a Navidrome playlist, and song/artist radio.
 - **Devices & listening parties**: remote playback and queue handoff across browsers, Desktop, and Android, plus synced listening parties.
@@ -32,7 +32,17 @@ echo "AUTH_SECRET=$(openssl rand -base64 32)" > .env
 docker compose -f docker-compose.yml -f compose.prod.yml up -d --build
 ```
 
-Open the app, sign up, and follow **Connect** to link your player or Navidrome (use a Docker-reachable URL such as `http://host.docker.internal:4533`). Local production overrides belong in `compose.local.yml`, which `scripts/update.sh` applies if present. `/health` returns `200` when PostgreSQL is reachable and `503` otherwise.
+Open the app, sign up, and follow **Connect** to link your player or Navidrome / OpenSubsonic server (use a Docker-reachable URL such as `http://host.docker.internal:4533`). Local production overrides belong in `compose.local.yml`, which `scripts/update.sh` applies if present. `/health` returns `200` when PostgreSQL is reachable and `503` otherwise.
+
+### Optional bundled Navidrome
+
+If you don't already run a Navidrome or OpenSubsonic server, enable the optional `navidrome` Compose profile alongside Soundscape:
+
+```bash
+MUSIC_DIR=/path/to/music docker compose --profile navidrome up
+```
+
+In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` in `.env` (so `scripts/update.sh` keeps Navidrome running across updates), then enter `http://navidrome:4533` on the **Connect** page.
 
 ## Configuration (`.env`)
 
@@ -45,6 +55,9 @@ Open the app, sign up, and follow **Connect** to link your player or Navidrome (
 | `LASTFM_SHARED_SECRET` | Last.fm shared secret for live scrobbling |
 | `PUSH_CONTACT` | `mailto:` contact address for web push services |
 | `APPLE_MUSIC_COUNTRY` | Two-letter Apple Music store code for previews (default `us`) |
+| `COMPOSE_PROFILES` | Set to `navidrome` to run the optional bundled Navidrome container |
+| `MUSIC_DIR` | Host music folder mounted read-only into bundled Navidrome (default `./music`) |
+| `NAVIDROME_PORT` | Host port for bundled Navidrome (default `4533`) |
 
 ## Commands
 

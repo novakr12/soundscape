@@ -9,7 +9,7 @@ export default function NavidromeForm() {
   return (
     <form action={action} className="stack">
       <label>
-        Navidrome address
+        Server address
         <input
           name="url"
           type="url"
@@ -28,7 +28,7 @@ export default function NavidromeForm() {
         <input name="password" type="password" required autoComplete="off" />
       </label>
       <button type="submit" disabled={pending}>
-        {pending ? "Checking…" : "Connect Navidrome"}
+        {pending ? "Checking…" : "Connect server"}
       </button>
       {state.error && <p className="error">{state.error}</p>}
     </form>

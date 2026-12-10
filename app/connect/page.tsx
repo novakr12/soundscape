@@ -206,10 +206,10 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       </p>
 
       <section id="navidrome-library">
-        <h2>Save mixes to Navidrome</h2>
+        <h2>Navidrome or OpenSubsonic library</h2>
         <p className="muted">
-          With access to your Navidrome library, Soundscape can turn a <Link href="/mixes">mix</Link> into a Navidrome
-          playlist with the songs you have.
+          With access to your Navidrome or OpenSubsonic server (such as Gonic), Soundscape can stream full songs, browse
+          your library, and turn a <Link href="/mixes">mix</Link> into a playlist with the songs you have.
         </p>
         {navidrome ? (
           <>
@@ -225,11 +225,11 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
         )}
         <p className="muted">
           Use an address the Soundscape server itself can reach, not the one in your browser:{" "}
-          <code>http://navidrome:4533</code> when both run in the same Docker network, or{" "}
-          <code>http://host.docker.internal:4533</code> when Navidrome runs on the same computer outside
-          Soundscape&apos;s Docker setup. Tailscale addresses ending in <code>.ts.net</code> don&apos;t work from inside
-          Docker. The password is stored encrypted and only used to search your library, play full songs and save
-          playlists.
+          <code>http://navidrome:4533</code> when using the optional bundled <code>navidrome</code> Compose profile (or
+          on the same Docker network), or <code>http://host.docker.internal:4533</code> when the server runs on the same
+          computer outside Soundscape&apos;s Docker setup. Tailscale addresses ending in <code>.ts.net</code> don&apos;t
+          work from inside Docker. The password is stored encrypted and only used to search your library, play full
+          songs and save playlists.
         </p>
       </section>
 

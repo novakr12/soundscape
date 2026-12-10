@@ -41,7 +41,23 @@ services:
       timeout: 5s
       retries: 20
 
+  navidrome:
+    image: deluan/navidrome:latest
+    profiles: ["navidrome"]
+    ports:
+      - "${NAVIDROME_PORT:-4533}:4533"
+    volumes:
+      - ${MUSIC_DIR:-./music}:/music:ro
+      - navidrome_data:/data
+    environment:
+      ND_SCANSCHEDULE: ${ND_SCANSCHEDULE:-1h}
+      ND_LOGLEVEL: ${ND_LOGLEVEL:-info}
+      ND_LISTENBRAINZ_BASEURL: ${ND_LISTENBRAINZ_BASEURL:-http://app:3000/1/}
+    depends_on:
+      - app
+
 volumes:
   app_node_modules:
   app_next:
   postgres_data:
+  navidrome_data:

@@ -42,6 +42,15 @@ export function fromNavidrome(list: Structured[] | undefined): Lyrics | null {
   return { synced: chosen.synced === true, lines: lines.slice(0, MOST_LINES), source: "navidrome" };
 }
 
+export function fromSubsonicLyrics(raw: { value?: unknown } | undefined): Lyrics | null {
+  const value = typeof raw?.value === "string" ? raw.value.trim() : "";
+  if (!value) return null;
+  const timed = parseLrc(value);
+  if (timed.length > 0) return { synced: true, lines: timed, source: "navidrome" };
+  const lines = plainLines(value).filter((line) => line.text !== "");
+  return lines.length > 0 ? { synced: false, lines, source: "navidrome" } : null;
+}
+
 export type LrclibHit = {
   duration?: number;
   instrumental?: boolean;

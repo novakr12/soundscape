@@ -60,7 +60,7 @@ export function albumIdFor(artist: string, album: string) {
 }
 
 const MAIN_ARTIST_SPLIT = /\s*(?:,|&|;|\/|•|·|×|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i;
-export const SONG_ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const SONG_ID = /^[A-Za-z0-9_:-]{1,64}$/;
 
 export function artistParts(artist: string) {
   return songArtist(artist)
