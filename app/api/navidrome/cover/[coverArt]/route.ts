@@ -1,4 +1,5 @@
 import { readCoverSize } from "@/lib/cover-size";
+import { MEDIA_SAFETY } from "@/lib/media-safety";
 import { fetchCoverArt, getNavidrome, isSongId, NavidromeBusy } from "@/lib/navidrome";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 
@@ -28,7 +29,7 @@ export async function GET(request: Request, { params }: Context) {
     return new Response(
       new Uint8Array(cover.data.buffer as ArrayBuffer, cover.data.byteOffset, cover.data.byteLength),
       {
-        headers: { "content-type": cover.type, "cache-control": "private, max-age=86400" },
+        headers: { ...MEDIA_SAFETY, "content-type": cover.type, "cache-control": "private, max-age=86400" },
       },
     );
   } catch (error) {

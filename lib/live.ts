@@ -1,10 +1,10 @@
 import { deleteValues, getValue, increment, keys } from "./kv";
+import { tooManyFailures } from "./login-limits";
 import { type JSONValue, sql } from "./postgres";
 import { isPrivate } from "./privacy";
 
 const RECENT_LIMIT = 20;
 export const LISTENING_TTL_SECONDS = 60;
-const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_SECONDS = 15 * 60;
 export const PLAYS_CHANNEL = "plays";
 export const LISTENING_CHANNEL = "listening";
@@ -111,16 +111,25 @@ export async function getListeningNow(): Promise<ListeningNow[]> {
   return rows.map((row) => ({ userId: row.user_id as string, ...(row.data as Listening) }));
 }
 
-export async function isLoginLocked(username: string) {
-  return Number(await getValue(keys.loginFailures(username))) >= LOGIN_MAX_FAILURES;
+export async function isLoginLocked(username: string, address: string) {
+  const [here, fromAddress, account] = await Promise.all([
+    getValue(keys.loginFailuresFrom(username, address)),
+    getValue(keys.loginFailuresAt(address)),
+    getValue(keys.loginFailures(username)),
+  ]);
+  return tooManyFailures({ here: Number(here), address: Number(fromAddress), account: Number(account) });
 }
 
-export async function recordLoginFailure(username: string) {
-  await increment(keys.loginFailures(username), LOGIN_LOCK_SECONDS);
+export async function recordLoginFailure(username: string, address: string) {
+  await Promise.all([
+    increment(keys.loginFailuresFrom(username, address), LOGIN_LOCK_SECONDS),
+    increment(keys.loginFailuresAt(address), LOGIN_LOCK_SECONDS),
+    increment(keys.loginFailures(username), LOGIN_LOCK_SECONDS),
+  ]);
 }
 
-export async function clearLoginFailures(username: string) {
-  await deleteValues(keys.loginFailures(username));
+export async function clearLoginFailures(username: string, address: string) {
+  await deleteValues(keys.loginFailuresFrom(username, address));
 }
 
 export type LivePlay = RecentPlay & { userId: string | null };

@@ -4,6 +4,7 @@ import { COVER_SIZES, FULL_COVER } from "./cover-size";
 import { fillCoversFromCoverArtArchive } from "./coverartarchive";
 import { matchMissingTracks, needsDeezer } from "./deezer";
 import { getValue, keys, setValue } from "./kv";
+import { isPictureType } from "./media-safety";
 import {
   fetchCoverArt,
   findLibrarySong,
@@ -264,7 +265,7 @@ export async function findCover(trackId: string, size = FULL_COVER): Promise<Cov
   const actualSize = Math.min(size, FULL_COVER);
   const cacheKey = coverCacheKey(trackId, actualSize);
   const [cached] = await sql`SELECT type, data FROM cover_cache WHERE track_id = ${cacheKey} AND expires_at > now()`;
-  if (cached) return { type: cached.type, data: cached.data };
+  if (cached && isPictureType(cached.type)) return { type: cached.type, data: cached.data };
 
   const [row] = await sql`SELECT navidrome_cover, navidrome_user FROM tracks WHERE id = ${trackId}`;
   const coverArt: string | null = row?.navidrome_cover ?? null;

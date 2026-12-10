@@ -2,6 +2,8 @@ import { type JSONValue, sql } from "./postgres";
 
 export const keys = {
   loginFailures: (username: string) => `login:fail:${username}`,
+  loginFailuresFrom: (username: string, address: string) => `login:fail:${username}:from:${address}`,
+  loginFailuresAt: (address: string) => `login:fail-at:${address}`,
   importLock: (userId: string) => `import:lock:${userId}`,
   coverProgress: (userId: string) => `covers:progress:${userId}`,
   coverLink: (trackId: string) => `cover-link:${trackId}`,

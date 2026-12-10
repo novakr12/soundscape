@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { deleteAccount } from "@/lib/accounts";
+import { clientAddress } from "@/lib/client-address";
 import { clearLoginFailures, isLoginLocked, recordLoginFailure } from "@/lib/live";
 import { deleteAllPlays } from "@/lib/play-edits";
 import { PushError, type PushSubscriptionJson, removePushDevice, savePushDevice, sendPush } from "@/lib/push";
@@ -46,12 +47,13 @@ export type DeleteHistoryState = { error?: string; deleted?: number };
 
 export async function deleteHistory(_previous: DeleteHistoryState, formData: FormData): Promise<DeleteHistoryState> {
   const userId = await requireUserId();
-  if (await isLoginLocked(userId)) return { error: "Too many wrong passwords. Try again in 15 minutes." };
+  if (await isLoginLocked(userId, await clientAddress()))
+    return { error: "Too many wrong passwords. Try again in 15 minutes." };
   if (!(await verifyPassword(userId, String(formData.get("password") ?? "")))) {
-    await recordLoginFailure(userId);
+    await recordLoginFailure(userId, await clientAddress());
     return { error: "Incorrect password." };
   }
-  await clearLoginFailures(userId);
+  await clearLoginFailures(userId, await clientAddress());
   const deleted = await deleteAllPlays(userId);
   revalidatePath("/", "layout");
   return { deleted };
@@ -67,9 +69,10 @@ export async function deleteMyAccount(_previous: DeleteAccountState, formData: F
       .toLowerCase() !== userId
   )
     return { error: `Type your username, ${userId}, to confirm.` };
-  if (await isLoginLocked(userId)) return { error: "Too many wrong passwords. Try again in 15 minutes." };
+  if (await isLoginLocked(userId, await clientAddress()))
+    return { error: "Too many wrong passwords. Try again in 15 minutes." };
   if (!(await verifyPassword(userId, String(formData.get("password") ?? "")))) {
-    await recordLoginFailure(userId);
+    await recordLoginFailure(userId, await clientAddress());
     return { error: "Incorrect password." };
   }
   await deleteAccount(userId);
@@ -88,12 +91,13 @@ export async function changeMyPassword(
   if (next.length < MIN_PASSWORD_LENGTH)
     return { error: `The new password must be at least ${MIN_PASSWORD_LENGTH} characters.` };
   if (next !== String(formData.get("confirmPassword") ?? "")) return { error: "The two new passwords don't match." };
-  if (await isLoginLocked(userId)) return { error: "Too many wrong passwords. Try again in 15 minutes." };
+  if (await isLoginLocked(userId, await clientAddress()))
+    return { error: "Too many wrong passwords. Try again in 15 minutes." };
   if (!(await verifyPassword(userId, String(formData.get("password") ?? "")))) {
-    await recordLoginFailure(userId);
+    await recordLoginFailure(userId, await clientAddress());
     return { error: "Incorrect password." };
   }
-  await clearLoginFailures(userId);
+  await clearLoginFailures(userId, await clientAddress());
   await changePassword(userId, next);
   await logOutOtherDevices(userId);
   redirect("/settings?password=changed");

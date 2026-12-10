@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { artistIdFor, artistParts, fold, isSongId, mainArtist, slug, songTitle } from "./catalog";
 import { limitedAudioStream, request } from "./http";
+import { isPictureType, isPlayableType, withMediaSafety } from "./media-safety";
 import { sql } from "./postgres";
 import { decrypt, encrypt, serverUrl } from "./servers";
 
@@ -31,6 +32,14 @@ export type SubsonicSong = {
 };
 
 export class NavidromeError extends Error {}
+
+function ask(url: string, init: Parameters<typeof request>[1] = {}) {
+  return request(url, { ...init, redirect: "manual" });
+}
+
+function redirected(response: Response) {
+  return response.status >= 300 && response.status < 400;
+}
 
 function normalizeServerUrl(input: string) {
   const url = serverUrl(input);
@@ -66,11 +75,17 @@ export async function call<T extends object = object>(
 ) {
   let response: Response;
   try {
-    response = await request(endpoint(server, method, params), {
+    response = await ask(endpoint(server, method, params), {
       timeoutMs: 10_000,
     });
   } catch {
     throw new NavidromeError("Navidrome is unreachable at that address.");
+  }
+  if (redirected(response)) {
+    await response.body?.cancel().catch(() => {});
+    throw new NavidromeError(
+      "That address sends Soundscape somewhere else. Enter the address Navidrome ends up at, with https:// if it uses it.",
+    );
   }
   const body = (await response.json().catch(() => null)) as { "subsonic-response"?: SubsonicResult & T } | null;
   const result = body?.["subsonic-response"];
@@ -335,7 +350,7 @@ export async function streamSong(
   const stop = signal ? AbortSignal.any([waiting.signal, signal]) : waiting.signal;
   let upstream: Response;
   try {
-    upstream = await request(
+    upstream = await ask(
       endpoint(server, "stream", [
         ["id", songId],
         ["format", "raw"],
@@ -348,14 +363,14 @@ export async function streamSong(
     clearTimeout(timer);
   }
   const type = upstream.headers.get("content-type") ?? "";
-  if (!upstream.ok || type.includes("json") || type.includes("xml")) {
+  if (!upstream.ok || !isPlayableType(type)) {
     await upstream.body?.cancel();
     return Response.json(
       { error: "Navidrome couldn't play that song." },
       { status: upstream.status === 416 ? 416 : 404 },
     );
   }
-  const headers = new Headers({ "cache-control": "private, no-store" });
+  const headers = withMediaSafety(new Headers({ "cache-control": "private, no-store" }));
   for (const name of PASSED_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
@@ -407,9 +422,8 @@ async function openWaveformStream(
   const timer = setTimeout(() => waiting.abort(), 15_000);
   const stop = signal ? AbortSignal.any([waiting.signal, signal]) : waiting.signal;
   try {
-    const upstream = await request(endpoint(server, "stream", [["id", songId], ...params]), { signal: stop });
-    const type = upstream.headers.get("content-type") ?? "";
-    if (!upstream.ok || type.includes("json") || type.includes("xml") || !upstream.body) {
+    const upstream = await ask(endpoint(server, "stream", [["id", songId], ...params]), { signal: stop });
+    if (!upstream.ok || !isPlayableType(upstream.headers.get("content-type")) || !upstream.body) {
       await upstream.body?.cancel().catch(() => {});
       return null;
     }
@@ -468,7 +482,7 @@ export async function streamWaveformSong(
       releaseOnce();
       return Response.json({ error: "Audio is too large for waveform extraction." }, { status: 413 });
     }
-    const headers = new Headers({ "cache-control": "private, no-store" });
+    const headers = withMediaSafety(new Headers({ "cache-control": "private, no-store" }));
     for (const name of ["content-type", "content-length"]) {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
@@ -484,7 +498,7 @@ export async function streamWaveformSong(
 async function askForCover(server: Navidrome, coverArtId: string, size: number): Promise<CoverImage | null> {
   let response: Response;
   try {
-    response = await request(
+    response = await ask(
       endpoint(server, "getCoverArt", [
         ["id", coverArtId],
         ["size", String(size)],
@@ -500,11 +514,7 @@ async function askForCover(server: Navidrome, coverArtId: string, size: number):
   }
   const type = response.headers.get("content-type") ?? "";
   const contentLength = Number(response.headers.get("content-length"));
-  if (
-    !response.ok ||
-    !type.startsWith("image/") ||
-    (Number.isFinite(contentLength) && contentLength > MAX_COVER_BYTES)
-  ) {
+  if (!response.ok || !isPictureType(type) || (Number.isFinite(contentLength) && contentLength > MAX_COVER_BYTES)) {
     await response.body?.cancel().catch(() => {});
     return null;
   }

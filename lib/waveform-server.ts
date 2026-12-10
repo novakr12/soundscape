@@ -2,6 +2,7 @@ import { applePreviewFor } from "./apple-preview";
 import { ensureDeezerId, getPreviewUrl } from "./deezer";
 import { limitedAudioStream, request } from "./http";
 import { getValue, keys, setValue } from "./kv";
+import { isPlayableType, withMediaSafety } from "./media-safety";
 import { findFullSong, getNavidrome, isSongId, type Navidrome } from "./navidrome";
 import { canStream, readPartySongId } from "./parties";
 import { MAX_WAVEFORM_PREVIEW_BYTES, readPeaks } from "./waveform";
@@ -114,7 +115,7 @@ export async function streamPreviewAudio(trackId: string, signal?: AbortSignal):
     clearTimeout(timer);
   }
 
-  if (!upstream.ok || !upstream.body) {
+  if (!upstream.ok || !upstream.body || !isPlayableType(upstream.headers.get("content-type"))) {
     await upstream.body?.cancel().catch(() => {});
     return Response.json({ error: "Preview audio is unavailable." }, { status: 404 });
   }
@@ -125,7 +126,7 @@ export async function streamPreviewAudio(trackId: string, signal?: AbortSignal):
     return Response.json({ error: "Preview audio is too large for waveform extraction." }, { status: 413 });
   }
 
-  const headers = new Headers({ "cache-control": "private, no-store" });
+  const headers = withMediaSafety(new Headers({ "cache-control": "private, no-store" }));
   for (const name of ["content-type", "content-length"]) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);

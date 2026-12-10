@@ -1,5 +1,6 @@
 import { readCoverSize } from "@/lib/cover-size";
 import { FALLBACK_COVER, findCover } from "@/lib/covers";
+import { MEDIA_SAFETY } from "@/lib/media-safety";
 import { routeParam } from "@/lib/route-param";
 
 type Context = {
@@ -18,6 +19,6 @@ export async function GET(request: Request, { params }: Context) {
     });
   }
   return new Response(new Uint8Array(cover.data.buffer as ArrayBuffer, cover.data.byteOffset, cover.data.byteLength), {
-    headers: { "content-type": cover.type, "cache-control": "public, max-age=86400" },
+    headers: { ...MEDIA_SAFETY, "content-type": cover.type, "cache-control": "public, max-age=86400" },
   });
 }
