@@ -157,6 +157,8 @@
   display: flex;
   align-items: center;
   --waveform-rest: color-mix(in srgb, var(--muted) 38%, transparent);
+  --waveform-fill: var(--accent);
+  --waveform-empty: var(--waveform-rest);
 }
 
 .theater-dock .waveform-track {
@@ -183,20 +185,22 @@
   flex: 1 1 0;
   min-width: 1.5px;
   border-radius: 999px;
-  background: var(--waveform-rest);
-  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 80ms linear;
+  background-color: var(--waveform-rest);
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .waveform-bar[data-played="true"] {
-  background: var(--accent);
+  background-color: var(--accent);
 }
 
 .waveform-bar[data-hover="ahead"] {
-  background: color-mix(in srgb, var(--accent) 55%, var(--muted));
+  background-color: color-mix(in srgb, var(--accent) 55%, var(--muted));
+  --waveform-empty: color-mix(in srgb, var(--accent) 55%, var(--muted));
 }
 
 .waveform-bar[data-hover="behind"] {
-  background: color-mix(in srgb, var(--accent) 72%, var(--fg));
+  background-color: color-mix(in srgb, var(--accent) 72%, var(--fg));
+  --waveform-fill: color-mix(in srgb, var(--accent) 72%, var(--fg));
 }
 
 .waveform-track[data-loading="true"] .waveform-bars {

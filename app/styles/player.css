@@ -123,16 +123,19 @@ main {
   gap: 2px;
   height: 18px;
   flex: none;
-  contain: layout style paint;
+  contain: layout style;
+  isolation: isolate;
 }
 
 .visualizer-bar {
-  width: 2.5px;
+  width: 3px;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 2px;
   background: color-mix(in srgb, var(--muted) 45%, transparent);
   transform: scaleY(0.15);
   transform-origin: bottom;
+  will-change: transform;
+  backface-visibility: hidden;
   transition: background-color 0.2s ease;
 }
 

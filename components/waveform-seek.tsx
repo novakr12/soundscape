@@ -118,11 +118,12 @@ export function SeekControl({
             const fill = waveformBarProgress(index, barCount, progress);
             const height = heights ? `${heights[index].toFixed(1)}%` : "22%";
             const hoverState = hover !== null ? waveformBarHover(index, barCount, progress, hover) : undefined;
+            const pct = (fill * 100).toFixed(1);
             const style: CSSProperties =
               fill > 0 && fill < 1
                 ? {
                     height,
-                    background: `linear-gradient(to right, var(--accent) ${(fill * 100).toFixed(1)}%, var(--waveform-rest) ${(fill * 100).toFixed(1)}%)`,
+                    backgroundImage: `linear-gradient(to right, var(--waveform-fill) ${pct}%, var(--waveform-empty) ${pct}%)`,
                   }
                 : { height };
             return (
