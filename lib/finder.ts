@@ -1,4 +1,5 @@
 import { fold, fuzzySort } from "./fuzzy";
+import { rankNavidromeSongs } from "./navidrome-search";
 import type { AlbumResult, ArtistResult, SongResult } from "./search";
 
 export type FinderLibrarySong = {
@@ -59,6 +60,94 @@ export function finderPages(username: string | null, admin: boolean): FinderPage
 export function withoutRepeats(library: FinderLibrarySong[], songs: SongResult[]) {
   const shown = new Set(songs.map((song) => song.trackId));
   return library.filter((song) => !shown.has(song.trackId));
+}
+
+export type FinderSongItem = {
+  key: string;
+  kind: "Song" | "In your Navidrome";
+  title: string;
+  artist: string;
+  album?: string;
+  detail: string;
+  cover?: string;
+  href?: string;
+  track: FinderLibrarySong;
+};
+
+export function mergeAndRankFinderSongs(
+  query: string,
+  songs: readonly SongResult[],
+  library: readonly FinderLibrarySong[],
+  limit = 8,
+): FinderSongItem[] {
+  const candidates: FinderSongItem[] = [];
+  const byTrackId = new Map<string, number>();
+  const byMeta = new Map<string, number>();
+
+  for (const song of songs) {
+    const idx = candidates.length;
+    byTrackId.set(song.trackId, idx);
+    byMeta.set(`${fold(song.artist)}\0${fold(song.title)}`, idx);
+    candidates.push({
+      key: `song:${song.trackId}`,
+      kind: "Song",
+      title: song.title,
+      artist: song.artist,
+      detail: song.artist,
+      cover: song.cover,
+      href: `/track/${encodeURIComponent(song.trackId)}`,
+      track: { trackId: song.trackId, title: song.title, artist: song.artist, cover: song.cover },
+    });
+  }
+
+  for (const song of library) {
+    const metaKey = `${fold(song.artist)}\0${fold(song.title)}`;
+    const existingIdx = byTrackId.get(song.trackId) ?? byMeta.get(metaKey);
+    if (existingIdx !== undefined) {
+      const existing = candidates[existingIdx];
+      const cover = existing.cover ?? song.cover;
+      const mergedTrack: FinderLibrarySong = {
+        ...existing.track,
+        songId: existing.track.songId ?? song.songId,
+        album: existing.track.album ?? song.album,
+        duration: existing.track.duration ?? song.duration,
+        cover,
+      };
+      candidates[existingIdx] = {
+        ...existing,
+        album: existing.album ?? song.album,
+        cover,
+        detail: [existing.artist, mergedTrack.album].filter(Boolean).join(" · "),
+        track: mergedTrack,
+      };
+      byTrackId.set(song.trackId, existingIdx);
+      byMeta.set(metaKey, existingIdx);
+      continue;
+    }
+    const idx = candidates.length;
+    byTrackId.set(song.trackId, idx);
+    byMeta.set(metaKey, idx);
+    candidates.push({
+      key: `library:${song.songId ?? song.trackId}`,
+      kind: "In your Navidrome",
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      detail: [song.artist, song.album].filter(Boolean).join(" · "),
+      cover: song.cover,
+      href: song.newSong ? song.albumHref : `/track/${encodeURIComponent(song.trackId)}`,
+      track: song,
+    });
+  }
+
+  candidates.sort(
+    (a, b) =>
+      fold(a.title).localeCompare(fold(b.title)) ||
+      fold(a.artist).localeCompare(fold(b.artist)) ||
+      a.track.trackId.localeCompare(b.track.trackId),
+  );
+
+  return rankNavidromeSongs(query, candidates).slice(0, limit);
 }
 
 const PAGES_SHOWN = 4;

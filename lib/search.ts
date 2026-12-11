@@ -238,7 +238,7 @@ export async function searchSongs(text: string, limit = 8): Promise<SongResult[]
     FROM scored sc
     LEFT JOIN user_track_plays p ON p.track_id = sc.id
     GROUP BY sc.id, sc.title, sc.artist, sc.cover, sc.score
-    ORDER BY sc.score DESC, plays DESC, sc.title
+    ORDER BY sc.score DESC, sc.title, sc.artist
     LIMIT ${limit}`;
   });
   return rows.map((row) => ({

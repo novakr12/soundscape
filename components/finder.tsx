@@ -3,7 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BRIDGE_EVENTS, registerOverlayCloser } from "@/lib/app-bridge";
-import { type FinderAction, type FinderResults, finderAction, finderPages, findPages, NO_RESULTS } from "@/lib/finder";
+import {
+  type FinderAction,
+  type FinderResults,
+  finderAction,
+  finderPages,
+  findPages,
+  mergeAndRankFinderSongs,
+  NO_RESULTS,
+} from "@/lib/finder";
 import { MIN_QUERY_LENGTH } from "@/lib/search-limits";
 import Cover from "./cover";
 import { type PlayerTrack, usePlayerActions } from "./player";
@@ -132,15 +140,16 @@ export default function Finder({ username, admin }: { username: string | null; a
       href: page.href,
     }));
     const fresh = answered === wanted ? results : NO_RESULTS;
+    const rankedSongs = mergeAndRankFinderSongs(wanted, fresh.songs, fresh.library);
     const music: Item[] = [
-      ...fresh.songs.map((song) => ({
-        key: `song:${song.trackId}`,
-        kind: "Song",
+      ...rankedSongs.map((song) => ({
+        key: song.key,
+        kind: song.kind,
         title: song.title,
-        detail: song.artist,
+        detail: song.detail,
         cover: song.cover,
-        href: `/track/${encodeURIComponent(song.trackId)}`,
-        track: { trackId: song.trackId, title: song.title, artist: song.artist, cover: song.cover },
+        href: song.href,
+        track: song.track,
       })),
       ...fresh.artists.map((artist) => ({
         key: `artist:${artist.artistId}`,
@@ -157,15 +166,6 @@ export default function Finder({ username, admin }: { username: string | null; a
         detail: album.artist,
         cover: album.cover,
         href: `/album/${encodeURIComponent(album.albumId)}`,
-      })),
-      ...fresh.library.map((song) => ({
-        key: `library:${song.songId ?? song.trackId}`,
-        kind: "In your Navidrome",
-        title: song.title,
-        detail: [song.artist, song.album].filter(Boolean).join(" · "),
-        cover: song.cover,
-        href: song.newSong ? song.albumHref : `/track/${encodeURIComponent(song.trackId)}`,
-        track: song,
       })),
     ];
     const pagesFirst =

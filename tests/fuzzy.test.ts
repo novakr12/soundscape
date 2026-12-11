@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { finderAction, finderPages, findPages, withoutRepeats } from "../lib/finder";
+import { finderAction, finderPages, findPages, mergeAndRankFinderSongs, withoutRepeats } from "../lib/finder";
 import { fold, fuzzyScore, fuzzySort } from "../lib/fuzzy";
 
 describe("fuzzyScore", () => {
@@ -64,6 +64,38 @@ describe("finderPages", () => {
       withoutRepeats(library, songs).map((song) => song.trackId),
       ["a-2"],
     );
+  });
+});
+
+describe("mergeAndRankFinderSongs", () => {
+  it("ranks an exact unplayed track above a looser played track", () => {
+    const songs = [{ trackId: "p-1", title: "Eternal War", artist: "Bolt Thrower", plays: 50 }];
+    const library = [{ trackId: "u-1", songId: "nav-1", title: "War", artist: "Heaven Pierce Her", newSong: true }];
+    const ranked = mergeAndRankFinderSongs("war", songs, library);
+    assert.deepEqual(
+      ranked.map((item) => item.track.trackId),
+      ["u-1", "p-1"],
+    );
+  });
+
+  it("breaks equal-score ties neutrally instead of preferring played tracks", () => {
+    const songs = [{ trackId: "p-1", title: "Zebra", artist: "Artist B", plays: 99 }];
+    const library = [{ trackId: "u-1", songId: "nav-1", title: "Zebra", artist: "Artist A", newSong: true }];
+    const ranked = mergeAndRankFinderSongs("zebra", songs, library);
+    assert.deepEqual(
+      ranked.map((item) => item.track.trackId),
+      ["u-1", "p-1"],
+    );
+  });
+
+  it("deduplicates tracks present in both played songs and Navidrome library", () => {
+    const songs = [{ trackId: "a-1", title: "One", artist: "Artist", plays: 4 }];
+    const library = [{ trackId: "a-1", songId: "nav-1", title: "One", artist: "Artist", album: "Debut" }];
+    const ranked = mergeAndRankFinderSongs("one", songs, library);
+    assert.equal(ranked.length, 1);
+    assert.equal(ranked[0]?.kind, "Song");
+    assert.equal(ranked[0]?.track.songId, "nav-1");
+    assert.equal(ranked[0]?.detail, "Artist · Debut");
   });
 });
 

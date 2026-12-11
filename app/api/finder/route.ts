@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const LONGEST = 100;
 const LIBRARY_WAIT_MS = 2500;
-const LIBRARY_SONGS = 10;
+const LIBRARY_SONGS = 12;
 
 function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -27,13 +27,13 @@ export async function GET(request: Request) {
   if (query.length < MIN_QUERY_LENGTH) return Response.json(NO_RESULTS, { headers: noStore });
   const userId = await sessionOrTokenUser(request);
   const [songs, artists, albums, library] = await Promise.all([
-    searchSongs(query, 5),
+    searchSongs(query, 8),
     searchArtists(query, 4),
     searchAlbums(query, 4),
     userId ? within(navidromeSongsFor(userId, query, LIBRARY_SONGS), LIBRARY_WAIT_MS).catch(() => null) : null,
   ]);
   return Response.json(
-    { songs, artists, albums, library: withoutRepeats(library ?? [], songs).slice(0, 4) },
+    { songs, artists, albums, library: withoutRepeats(library ?? [], songs).slice(0, 8) },
     { headers: noStore },
   );
 }
