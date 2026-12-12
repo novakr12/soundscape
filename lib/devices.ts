@@ -298,6 +298,37 @@ export function isConfirmedBy(deviceAt: number, sentAt?: number) {
   return deviceAt > 0 && (sentAt === undefined || deviceAt >= sentAt);
 }
 
+export type AskedSleep = { kind: "song" } | { kind: "time"; until: number } | null;
+
+export type Asked = {
+  shuffle?: boolean;
+  repeat?: RepeatMode;
+  sleep?: AskedSleep;
+  since: number;
+  sentAt?: number;
+};
+
+function sleepMatches(reported: DeviceSleep, asked: AskedSleep): boolean {
+  if (asked === null) return reported === null;
+  if (asked.kind === "song") return reported?.kind === "song";
+  return reported?.kind === "time";
+}
+
+export function reconcileAsked(asked: Asked | null, device: Pick<Device, "at" | "state">): Asked | null {
+  if (!asked || !isConfirmedBy(device.at, asked.sentAt)) return asked;
+  const shuffle = asked.shuffle !== undefined && device.state.shuffle !== asked.shuffle ? asked.shuffle : undefined;
+  const repeat = asked.repeat !== undefined && device.state.repeat !== asked.repeat ? asked.repeat : undefined;
+  const sleep = asked.sleep !== undefined && !sleepMatches(device.state.sleep, asked.sleep) ? asked.sleep : undefined;
+  if (shuffle === undefined && repeat === undefined && sleep === undefined) return null;
+  return {
+    ...(shuffle !== undefined ? { shuffle } : {}),
+    ...(repeat !== undefined ? { repeat } : {}),
+    ...(sleep !== undefined ? { sleep } : {}),
+    since: asked.since,
+    sentAt: asked.sentAt,
+  };
+}
+
 export function timeNow(state: DeviceState, at: number, now: number) {
   const moved = state.playing && !state.loading ? Math.max(0, now - at) / 1000 : 0;
   const time = state.time + moved;

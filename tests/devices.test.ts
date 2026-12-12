@@ -14,6 +14,7 @@ import {
   readDeviceCommand,
   readDeviceReport,
   readDeviceState,
+  reconcileAsked,
   shownPlayback,
   timeNow,
 } from "../lib/devices";
@@ -369,5 +370,44 @@ describe("device helpers", () => {
     assert.equal(keepNewerDevice(fresher, stale), fresher);
     assert.equal(keepNewerDevice(stale, fresher), fresher);
     assert.equal(keepNewerDevice(undefined, stale), stale);
+  });
+
+  it("reconciles optimistic shuffle, repeat, and sleep only once matching state arrives", () => {
+    const base = readDeviceState({ track: song, shuffle: false, repeat: "off", sleep: null });
+    const pending = { shuffle: true, repeat: "all" as const, since: 1000, sentAt: 1000 };
+
+    // Earlier heartbeat stamped at >= sentAt with old shuffle/repeat does not drop pending state.
+    assert.deepEqual(reconcileAsked(pending, { at: 1005, state: base }), pending);
+
+    // Confirming shuffle clears shuffle while keeping unconfirmed repeat.
+    assert.deepEqual(reconcileAsked(pending, { at: 1010, state: { ...base, shuffle: true } }), {
+      repeat: "all",
+      since: 1000,
+      sentAt: 1000,
+    });
+
+    // Confirming all pending fields clears asked completely.
+    assert.equal(reconcileAsked(pending, { at: 1020, state: { ...base, shuffle: true, repeat: "all" } }), null);
+
+    // Sleep timer confirmation handles off, song, and timed modes.
+    assert.deepEqual(
+      reconcileAsked({ sleep: { kind: "song" }, since: 1000, sentAt: 1000 }, { at: 1010, state: base }),
+      { sleep: { kind: "song" }, since: 1000, sentAt: 1000 },
+    );
+    assert.equal(
+      reconcileAsked(
+        { sleep: { kind: "song" }, since: 1000, sentAt: 1000 },
+        { at: 1010, state: { ...base, sleep: { kind: "song" } } },
+      ),
+      null,
+    );
+    assert.equal(
+      reconcileAsked(
+        { sleep: { kind: "time", until: 900_000 }, since: 1000, sentAt: 1000 },
+        { at: 1010, state: { ...base, sleep: { kind: "time", left: 600 } } },
+      ),
+      null,
+    );
+    assert.equal(reconcileAsked({ sleep: null, since: 1000, sentAt: 1000 }, { at: 1010, state: base }), null);
   });
 });

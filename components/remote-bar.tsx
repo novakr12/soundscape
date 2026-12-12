@@ -4,12 +4,13 @@ import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import {
+  type Asked,
   type Device,
   type DeviceCommand,
   GUESS_KEEP_MS,
   type Guess,
   isConfirmedBy,
-  type RepeatMode,
+  reconcileAsked,
   shownPlayback,
 } from "@/lib/devices";
 import { nextRepeat, SEEK_STEP_SECONDS, type Shortcut } from "@/lib/play-queue";
@@ -66,13 +67,7 @@ export default function RemoteBar({
   onToggleTheaterLyrics: () => void;
   canLove: boolean;
 }) {
-  const [asked, setAsked] = useState<{
-    shuffle?: boolean;
-    repeat?: RepeatMode;
-    sleep?: Sleep;
-    since: number;
-    sentAt?: number;
-  } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
   const now = useNow(500);
   const [guess, setGuess] = useState<Guess | null>(null);
   const [seeking, setSeeking] = useState<number | null>(null);
@@ -84,8 +79,8 @@ export default function RemoteBar({
   useEffect(() => {
     if (device.at <= 0) return;
     setGuess((current) => (current && isConfirmedBy(device.at, current.sentAt) ? null : current));
-    setAsked((current) => (current && isConfirmedBy(device.at, current.sentAt) ? null : current));
-  }, [device.at]);
+    setAsked((current) => reconcileAsked(current, device));
+  }, [device]);
 
   const state = device.state;
   const track = state.track;
@@ -140,21 +135,24 @@ export default function RemoteBar({
   function toggleShuffle() {
     if (shuffle === null) return;
     send({ do: "shuffle", on: !shuffle });
-    setAsked({ ...fresh, shuffle: !shuffle, since: now, sentAt: Date.now() + offset });
+    const sentAt = Date.now();
+    setAsked({ ...fresh, shuffle: !shuffle, since: sentAt, sentAt: sentAt + offset });
   }
 
   function cycleRepeat() {
     if (repeat === null) return;
     const mode = nextRepeat(repeat);
     send({ do: "repeat", mode });
-    setAsked({ ...fresh, repeat: mode, since: now, sentAt: Date.now() + offset });
+    const sentAt = Date.now();
+    setAsked({ ...fresh, repeat: mode, since: sentAt, sentAt: sentAt + offset });
   }
 
   function chooseSleep(next: Sleep) {
     if (next === null) send({ do: "sleep", kind: "off" });
     else if (next.kind === "song") send({ do: "sleep", kind: "song" });
     else send({ do: "sleep", kind: "time", seconds: Math.max(1, Math.round((next.until - Date.now()) / 1000)) });
-    setAsked({ ...fresh, sleep: next, since: now, sentAt: Date.now() + offset });
+    const sentAt = Date.now();
+    setAsked({ ...fresh, sleep: next, since: sentAt, sentAt: sentAt + offset });
   }
 
   function toggle() {
