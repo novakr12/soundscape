@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { encrypt, generateVAPIDKeys, getVapidHeaders } from "web-push";
 import { request as send } from "./http";
 import { getValue } from "./kv";
 import { type JSONValue, sql } from "./postgres";
@@ -47,7 +47,7 @@ export function pushEndpointAllowed(endpoint: string) {
 export async function vapidKeys(): Promise<VapidKeys> {
   const saved = await getValue<VapidKeys>(VAPID_KEY);
   if (saved) return saved;
-  const fresh = webpush.generateVAPIDKeys();
+  const fresh = generateVAPIDKeys();
   await sql`
     INSERT INTO kv (key, value, expires_at) VALUES (${VAPID_KEY}, ${sql.json(fresh as unknown as JSONValue)}, NULL)
     ON CONFLICT (key) DO NOTHING`;
@@ -93,8 +93,8 @@ export function buildPushRequest(
   payload: string,
   keys: VapidKeys,
 ) {
-  const { cipherText } = webpush.encrypt(device.p256dh, device.auth, payload, "aes128gcm");
-  const { Authorization } = webpush.getVapidHeaders(
+  const { cipherText } = encrypt(device.p256dh, device.auth, payload, "aes128gcm");
+  const { Authorization } = getVapidHeaders(
     new URL(device.endpoint).origin,
     contact(),
     keys.publicKey,

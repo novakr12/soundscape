@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, type ECDH, hkdfSync, randomBytes } from "node:crypto";
 import { describe, it, mock } from "node:test";
 import url from "node:url";
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { buildPushRequest } from "../lib/push";
 
 function decrypt(body: Uint8Array, ecdh: ECDH, auth: Buffer) {
@@ -31,7 +31,7 @@ describe("push requests", () => {
       const ecdh = createECDH("prime256v1");
       ecdh.generateKeys();
       const auth = randomBytes(16);
-      const keys = webpush.generateVAPIDKeys();
+      const keys = generateVAPIDKeys();
       const message = { title: "New follower", body: "Alice started following you.", url: "/u/alice" };
       const { headers, body } = buildPushRequest(
         {
