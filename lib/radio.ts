@@ -21,6 +21,19 @@ const SEARCHES_AT_ONCE = 4;
 const SEED_EVERY = 5;
 const SPACING = 4;
 const MOST_PER_ARTIST = 2;
+const RELATED_WAIT_MS = 5_000;
+
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(fallback), ms);
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
 
 function songKey(song: NavidromeSong) {
   return `${artistIdFor(song.artist)}|${slug(songTitle(song.title))}`;
@@ -178,7 +191,11 @@ export async function radioSongs(
   const start = await seedArtist(seed, more);
   if (!start) return [];
   const [related, similar, alsoPlayed, genreArtists] = await Promise.all([
-    similarArtists(start.name, RELATED_ARTISTS),
+    within(
+      similarArtists(start.name, RELATED_ARTISTS).catch(() => []),
+      RELATED_WAIT_MS,
+      [],
+    ),
     getSimilarArtists(start.artistId, SIMILAR_ARTISTS),
     "trackId" in seed ? getAlsoPlayed(seed.trackId, 20) : Promise.resolve([]),
     genreNeighbours(start.artistId, GENRE_ARTISTS),

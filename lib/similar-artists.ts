@@ -14,14 +14,14 @@ type RadioPick = { similar_artist_name?: string };
 async function mbidFor(artistId: string, name: string) {
   const [row] = await sql`SELECT mbid FROM artists WHERE id = ${artistId}`;
   if (row?.mbid) return row.mbid as string;
-  const mbid = await artistFromSearch(name).catch(() => null);
+  const mbid = await artistFromSearch(name, true).catch(() => null);
   if (mbid) {
     if (row) await sql`UPDATE artists SET mbid = ${mbid} WHERE id = ${artistId} AND mbid IS NULL`;
     return mbid;
   }
   const primary = mainArtist(name);
   if (!primary || primary === name) return null;
-  return artistFromSearch(primary).catch(() => null);
+  return artistFromSearch(primary, true).catch(() => null);
 }
 
 export async function listenBrainzSimilar(mbid: string, limit: number): Promise<string[]> {
@@ -33,7 +33,7 @@ export async function listenBrainzSimilar(mbid: string, limit: number): Promise<
     pop_end: "100",
   });
   const response = await request(`${listenBrainz()}/lb-radio/artist/${encodeURIComponent(mbid)}?${query}`, {
-    timeoutMs: 10_000,
+    timeoutMs: 4_000,
   });
   if (!response.ok) return [];
   const body = (await response.json()) as Record<string, RadioPick[]>;

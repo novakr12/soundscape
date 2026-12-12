@@ -38,10 +38,10 @@ async function artistFromRecordings(name: string, recordings: string[]): Promise
   return null;
 }
 
-export async function artistFromSearch(name: string): Promise<string | null> {
+export async function artistFromSearch(name: string, fast = false): Promise<string | null> {
   const result = await musicBrainz<{
     artists?: { id: string; name: string; score?: number; aliases?: { name: string }[] }[];
-  }>("/artist", { query: `artist:"${name.replace(/"/g, "")}"`, limit: "10" });
+  }>("/artist", { query: `artist:"${name.replace(/"/g, "")}"`, limit: "10" }, 0, fast);
   const artists = result?.artists ?? [];
   const exact = artists.filter(
     (artist) =>
