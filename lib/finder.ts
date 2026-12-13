@@ -1,5 +1,5 @@
 import { fold, fuzzySort } from "./fuzzy";
-import { rankNavidromeSongs } from "./navidrome-search";
+import { rankNavidromeSongs, scoreFinderArtist, scoreFinderSong } from "./navidrome-search";
 import type { AlbumResult, ArtistResult, SongResult } from "./search";
 
 export type FinderLibrarySong = {
@@ -148,6 +148,79 @@ export function mergeAndRankFinderSongs(
   );
 
   return rankNavidromeSongs(query, candidates).slice(0, limit);
+}
+
+export const ARTIST_TIE_BONUS = 20;
+
+/** Merges played and library artists without duplicates, ranked by query match quality. */
+export function mergeFinderArtists(
+  query: string,
+  played: readonly ArtistResult[],
+  library: readonly ArtistResult[],
+  limit = 6,
+): ArtistResult[] {
+  const merged: ArtistResult[] = [];
+  const byId = new Map<string, number>();
+  const byName = new Map<string, number>();
+
+  const add = (artist: ArtistResult) => {
+    const nameKey = fold(artist.name);
+    const existingIdx = byId.get(artist.artistId) ?? byName.get(nameKey);
+    if (existingIdx !== undefined) {
+      const existing = merged[existingIdx];
+      if (!existing.cover && artist.cover) {
+        merged[existingIdx] = { ...existing, cover: artist.cover };
+      }
+      byId.set(artist.artistId, existingIdx);
+      byName.set(nameKey, existingIdx);
+      return;
+    }
+    const idx = merged.length;
+    byId.set(artist.artistId, idx);
+    byName.set(nameKey, idx);
+    merged.push(artist);
+  };
+
+  for (const artist of played) add(artist);
+  for (const artist of library) add(artist);
+
+  return merged
+    .map((artist) => ({ artist, score: scoreFinderArtist(query, artist.name) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        fold(a.artist.name).localeCompare(fold(b.artist.name)) ||
+        a.artist.artistId.localeCompare(b.artist.artistId),
+    )
+    .slice(0, limit)
+    .map((entry) => entry.artist);
+}
+
+/** Splits finder artists into matches that outrank the top song (promoted first) and the rest. */
+export function partitionFinderArtists(
+  query: string,
+  artists: readonly ArtistResult[],
+  rankedSongs: readonly FinderSongItem[],
+): { promoted: ArtistResult[]; rest: ArtistResult[] } {
+  const topSongScore = rankedSongs.length > 0 ? scoreFinderSong(query, rankedSongs[0]) : 0;
+  const scored = artists
+    .map((artist) => ({ artist, score: scoreFinderArtist(query, artist.name) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        fold(a.artist.name).localeCompare(fold(b.artist.name)) ||
+        a.artist.artistId.localeCompare(b.artist.artistId),
+    );
+  const promoted: ArtistResult[] = [];
+  const rest: ArtistResult[] = [];
+  for (const entry of scored) {
+    if (entry.score > 0 && entry.score + ARTIST_TIE_BONUS >= topSongScore) {
+      promoted.push(entry.artist);
+    } else {
+      rest.push(entry.artist);
+    }
+  }
+  return { promoted, rest };
 }
 
 const PAGES_SHOWN = 4;

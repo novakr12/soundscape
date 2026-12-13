@@ -282,7 +282,7 @@ export default function RemoteBar({
               title="Now playing (F)"
               onClick={onTheater}
             >
-              <CoverPicture src={track.cover} shown={48} />
+              <CoverPicture src={track.cover} shown={56} />
             </button>
           )}
           {here && track && <PlayerVisualizer playing={shown.playing && !shown.loading} paused={showTheater} />}

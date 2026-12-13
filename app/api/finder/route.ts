@@ -1,5 +1,5 @@
-import { NO_RESULTS, withoutRepeats } from "@/lib/finder";
-import { navidromeSongsFor } from "@/lib/music";
+import { mergeFinderArtists, NO_RESULTS, withoutRepeats } from "@/lib/finder";
+import { navidromeFinderFor } from "@/lib/music";
 import { MIN_QUERY_LENGTH, searchAlbums, searchArtists, searchSongs } from "@/lib/search";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 
@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 const LONGEST = 100;
 const LIBRARY_WAIT_MS = 2500;
 const LIBRARY_SONGS = 12;
+const LIBRARY_ARTISTS = 6;
 
 function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,14 +27,21 @@ export async function GET(request: Request) {
   const noStore = { "cache-control": "private, no-store" };
   if (query.length < MIN_QUERY_LENGTH) return Response.json(NO_RESULTS, { headers: noStore });
   const userId = await sessionOrTokenUser(request);
-  const [songs, artists, albums, library] = await Promise.all([
+  const [songs, artists, albums, navidrome] = await Promise.all([
     searchSongs(query, 8),
     searchArtists(query, 4),
     searchAlbums(query, 4),
-    userId ? within(navidromeSongsFor(userId, query, LIBRARY_SONGS), LIBRARY_WAIT_MS).catch(() => null) : null,
+    userId
+      ? within(navidromeFinderFor(userId, query, LIBRARY_SONGS, LIBRARY_ARTISTS), LIBRARY_WAIT_MS).catch(() => null)
+      : null,
   ]);
   return Response.json(
-    { songs, artists, albums, library: withoutRepeats(library ?? [], songs).slice(0, 8) },
+    {
+      songs,
+      artists: mergeFinderArtists(query, artists, navidrome?.artists ?? [], 6),
+      albums,
+      library: withoutRepeats(navidrome?.songs ?? [], songs).slice(0, 8),
+    },
     { headers: noStore },
   );
 }

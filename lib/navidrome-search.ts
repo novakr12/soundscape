@@ -80,69 +80,130 @@ export function navidromeSearchQueries(query: string): string[] {
   return queries;
 }
 
+type FinderSongQueryContext = {
+  qNorm: string;
+  qStrip: string;
+  qSlug: string;
+  qTokens: string[];
+};
+
+function songQueryContext(query: string): FinderSongQueryContext | null {
+  const qNorm = normalize(query);
+  if (!qNorm) return null;
+  return {
+    qNorm,
+    qStrip: stripPunctuation(query),
+    qSlug: slug(query),
+    qTokens: tokenize(query),
+  };
+}
+
+function scoreSongWithContext(
+  query: string,
+  ctx: FinderSongQueryContext,
+  song: { title: string; artist: string },
+): number {
+  const titleNorm = normalize(song.title);
+  const titleStrip = stripPunctuation(song.title);
+  const titleSlug = slug(song.title);
+  const cleanTitleSlug = slug(songTitle(song.title));
+  const artistTitleNorm = normalize(`${song.artist} ${song.title}`);
+  const titleArtistNorm = normalize(`${song.title} ${song.artist}`);
+  const artistTitleStrip = stripPunctuation(`${song.artist} ${song.title}`);
+  const titleArtistStrip = stripPunctuation(`${song.title} ${song.artist}`);
+
+  let score = 0;
+  if (titleNorm === ctx.qNorm) {
+    score += 1000;
+  } else if (
+    (ctx.qStrip !== "" && titleStrip === ctx.qStrip) ||
+    (ctx.qSlug !== "" && (titleSlug === ctx.qSlug || cleanTitleSlug === ctx.qSlug))
+  ) {
+    score += 800;
+  } else if (
+    artistTitleNorm === ctx.qNorm ||
+    titleArtistNorm === ctx.qNorm ||
+    (ctx.qStrip !== "" && (artistTitleStrip === ctx.qStrip || titleArtistStrip === ctx.qStrip))
+  ) {
+    score += 700;
+  } else if (titleNorm.startsWith(ctx.qNorm) || (ctx.qStrip !== "" && titleStrip.startsWith(ctx.qStrip))) {
+    score += 500;
+  } else if (titleNorm.includes(ctx.qNorm) || (ctx.qStrip !== "" && titleStrip.includes(ctx.qStrip))) {
+    score += 350;
+  } else {
+    const titleTokens = tokenize(song.title);
+    const inTitle = allTokensMatch(ctx.qTokens, titleTokens);
+    if (inTitle.exact) {
+      score += 300;
+    } else if (inTitle.prefix) {
+      score += 200;
+    } else {
+      const combinedTokens = [...titleTokens, ...tokenize(song.artist)];
+      const inBoth = allTokensMatch(ctx.qTokens, combinedTokens);
+      if (inBoth.exact) score += 180;
+      else if (inBoth.prefix) score += 120;
+    }
+  }
+
+  return (
+    score +
+    squashFuzzy(fuzzyScore(query, song.title)) +
+    0.25 * squashFuzzy(fuzzyScore(query, `${song.artist} ${song.title}`)) -
+    Math.min(5, titleNorm.length * 0.04)
+  );
+}
+
+/** Scores a finder song candidate on title and artist match quality. */
+export function scoreFinderSong(query: string, song: { title: string; artist: string }): number {
+  const ctx = songQueryContext(query);
+  return ctx ? scoreSongWithContext(query, ctx, song) : 0;
+}
+
+/** Scores a finder artist candidate on the same tier scale as song titles. */
+export function scoreFinderArtist(query: string, name: string): number {
+  const qNorm = normalize(query);
+  const nameNorm = normalize(name);
+  if (!qNorm || !nameNorm) return 0;
+
+  const qStrip = stripPunctuation(query);
+  const nameStrip = stripPunctuation(name);
+  const qSlug = slug(query);
+  const nameSlug = slug(name);
+
+  let tier = 0;
+  if (nameNorm === qNorm) {
+    tier = 1000;
+  } else if ((qStrip !== "" && nameStrip === qStrip) || (qSlug !== "" && nameSlug === qSlug)) {
+    tier = 800;
+  } else if (nameNorm.startsWith(qNorm) || (qStrip !== "" && nameStrip.startsWith(qStrip))) {
+    tier = 500;
+  } else if (nameNorm.includes(qNorm) || (qStrip !== "" && nameStrip.includes(qStrip))) {
+    tier = 350;
+  } else {
+    const inName = allTokensMatch(tokenize(query), tokenize(name));
+    if (inName.exact) tier = 300;
+    else if (inName.prefix) tier = 200;
+    else if (fuzzyScore(query, name) !== null) tier = 100;
+  }
+
+  if (tier === 0) return 0;
+  return tier + squashFuzzy(fuzzyScore(query, name)) - Math.min(5, nameNorm.length * 0.04);
+}
+
 /** Ranks Navidrome candidate songs so exact, stripped-punctuation, and prefix title matches lead. */
 export function rankNavidromeSongs<T extends { title: string; artist: string; album?: string }>(
   query: string,
   songs: readonly T[],
 ): T[] {
   if (songs.length <= 1) return [...songs];
-  const qNorm = normalize(query);
-  if (!qNorm) return [...songs];
+  const ctx = songQueryContext(query);
+  if (!ctx) return [...songs];
 
-  const qStrip = stripPunctuation(query);
-  const qSlug = slug(query);
-  const qTokens = tokenize(query);
-
-  const scored = songs.map((song, index) => {
-    const titleNorm = normalize(song.title);
-    const titleStrip = stripPunctuation(song.title);
-    const titleSlug = slug(song.title);
-    const cleanTitleSlug = slug(songTitle(song.title));
-    const artistTitleNorm = normalize(`${song.artist} ${song.title}`);
-    const titleArtistNorm = normalize(`${song.title} ${song.artist}`);
-    const artistTitleStrip = stripPunctuation(`${song.artist} ${song.title}`);
-    const titleArtistStrip = stripPunctuation(`${song.title} ${song.artist}`);
-
-    let score = 0;
-    if (titleNorm === qNorm) {
-      score += 1000;
-    } else if (
-      (qStrip !== "" && titleStrip === qStrip) ||
-      (qSlug !== "" && (titleSlug === qSlug || cleanTitleSlug === qSlug))
-    ) {
-      score += 800;
-    } else if (
-      artistTitleNorm === qNorm ||
-      titleArtistNorm === qNorm ||
-      (qStrip !== "" && (artistTitleStrip === qStrip || titleArtistStrip === qStrip))
-    ) {
-      score += 700;
-    } else if (titleNorm.startsWith(qNorm) || (qStrip !== "" && titleStrip.startsWith(qStrip))) {
-      score += 500;
-    } else if (titleNorm.includes(qNorm) || (qStrip !== "" && titleStrip.includes(qStrip))) {
-      score += 350;
-    } else {
-      const titleTokens = tokenize(song.title);
-      const inTitle = allTokensMatch(qTokens, titleTokens);
-      if (inTitle.exact) {
-        score += 300;
-      } else if (inTitle.prefix) {
-        score += 200;
-      } else {
-        const combinedTokens = [...titleTokens, ...tokenize(song.artist)];
-        const inBoth = allTokensMatch(qTokens, combinedTokens);
-        if (inBoth.exact) score += 180;
-        else if (inBoth.prefix) score += 120;
-      }
-    }
-
-    score +=
-      squashFuzzy(fuzzyScore(query, song.title)) +
-      0.25 * squashFuzzy(fuzzyScore(query, `${song.artist} ${song.title}`)) -
-      Math.min(5, titleNorm.length * 0.04);
-
-    return { song, index, score };
-  });
+  const scored = songs.map((song, index) => ({
+    song,
+    index,
+    score: scoreSongWithContext(query, ctx, song),
+  }));
 
   scored.sort((a, b) => b.score - a.score || a.index - b.index);
   return scored.map((entry) => entry.song);

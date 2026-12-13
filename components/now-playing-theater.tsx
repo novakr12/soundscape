@@ -14,6 +14,7 @@ import type { PlayerTrack } from "./player";
 import { CloseIcon, FullscreenIcon, LyricsIcon } from "./player-icons";
 import PlayerLove from "./player-love";
 import { useLyrics } from "./use-lyrics";
+import { useLyricsScroll } from "./use-lyrics-scroll";
 
 const SAMPLE_SIZE = 24;
 const MAX_CACHED_TINTS = 100;
@@ -166,7 +167,6 @@ export default function NowPlayingTheater({
   closeCallback.current = onClose;
   const onSeekRef = useRef(onSeek);
   onSeekRef.current = onSeek;
-  const reducedMotionRef = useRef(false);
   const lyricsScrollRef = useRef<HTMLDivElement>(null);
   const lyricsListRef = useRef<HTMLOListElement>(null);
   const [tint, setTint] = useState<{ src: string; color: string | null }>({ src: "", color: null });
@@ -212,13 +212,6 @@ export default function NowPlayingTheater({
       const detail = (event as CustomEvent<unknown>).detail;
       if (typeof detail === "boolean") setIsFullscreen(detail);
     };
-    const reducedQuery =
-      typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-    const syncReduced = () => {
-      reducedMotionRef.current = Boolean(reducedQuery?.matches);
-    };
-    syncReduced();
-    reducedQuery?.addEventListener("change", syncReduced);
     document.addEventListener("fullscreenchange", onDomFullscreen);
     window.addEventListener(BRIDGE_EVENTS.fullscreen, onNativeFullscreen);
 
@@ -226,7 +219,6 @@ export default function NowPlayingTheater({
       document.body.classList.remove("theater-open");
       window.removeEventListener("keydown", onKeyDown);
       stopOverlay();
-      reducedQuery?.removeEventListener("change", syncReduced);
       document.removeEventListener("fullscreenchange", onDomFullscreen);
       window.removeEventListener(BRIDGE_EVENTS.fullscreen, onNativeFullscreen);
       if (enteredFullscreenRef.current) {
@@ -260,16 +252,15 @@ export default function NowPlayingTheater({
     };
   }, [open, track.cover]);
 
-  useEffect(() => {
-    if (!open || !showLyrics || activeLine < 0) return;
-    const box = lyricsScrollRef.current;
-    const line = lyricsListRef.current?.children[activeLine] as HTMLElement | undefined;
-    if (!box || !line) return;
-    box.scrollTo({
-      top: line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2,
-      behavior: reducedMotionRef.current ? "auto" : "smooth",
-    });
-  }, [open, showLyrics, activeLine]);
+  const resumeLyricsScroll = useLyricsScroll({
+    boxRef: lyricsScrollRef,
+    listRef: lyricsListRef,
+    activeLine,
+    enabled: open && showLyrics && Boolean(lyrics?.synced),
+    resetKey: `${track.trackId}|${track.songId ?? ""}`,
+  });
+  const resumeLyricsRef = useRef(resumeLyricsScroll);
+  resumeLyricsRef.current = resumeLyricsScroll;
 
   function toggleFullscreen() {
     const view = window as Window & { soundscapeNativeFullscreen?: boolean };
@@ -324,6 +315,7 @@ export default function NowPlayingTheater({
               <button
                 type="button"
                 onClick={() => {
+                  resumeLyricsRef.current();
                   if (line.at !== undefined) onSeekRef.current(line.at);
                 }}
               >

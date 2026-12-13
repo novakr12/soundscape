@@ -791,6 +791,7 @@
     border-left: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
     border-radius: 0;
     box-shadow: none;
+    animation: fade-in 180ms ease-out;
   }
 
   .lyrics-panel > .section-head {

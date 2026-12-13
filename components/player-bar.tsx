@@ -610,7 +610,7 @@ export function PlayerBar({
             title="Now playing (F)"
             onClick={onTheater}
           >
-            <CoverPicture src={current.cover} shown={48} />
+            <CoverPicture src={current.cover} shown={56} />
           </button>
         )}
         {current && <PlayerVisualizer audio={live} paused={showTheater} />}

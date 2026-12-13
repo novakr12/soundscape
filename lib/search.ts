@@ -63,6 +63,15 @@ function matches(db: Sql, column: string, terms: Terms) {
   return db`(${words} OR fuzzy_text(${terms.fuzzy}) <% fuzzy_text(${db.unsafe(column)}))`;
 }
 
+function matchesArtist(db: Sql, column: string, terms: Terms) {
+  const words =
+    terms.count >= 2
+      ? db`(search_vector(${db.unsafe(column)}) @@ search_query(${terms.allPrefix}) OR search_vector(${db.unsafe(column)}) @@ ${plainQuery(db, terms)})`
+      : db`(search_vector(${db.unsafe(column)}) @@ search_query(${terms.anyPrefix}) OR search_vector(${db.unsafe(column)}) @@ ${plainQuery(db, terms)})`;
+  if (!terms.fuzzy) return words;
+  return db`(${words} OR fuzzy_text(${terms.fuzzy}) <% fuzzy_text(${db.unsafe(column)}))`;
+}
+
 function rankTarget(db: Sql, vecCol: string, ftCol: string, terms: Terms) {
   const similar = terms.fuzzy ? db`word_similarity(fuzzy_text(${terms.fuzzy}), ${db.unsafe(ftCol)})` : db`0`;
   return db`(
@@ -141,7 +150,7 @@ export async function searchArtists(text: string, limit = 6): Promise<ArtistResu
     WITH hits AS MATERIALIZED (
       SELECT a.id, a.name, a.photo, search_vector(a.name) AS vec, fuzzy_text(a.name) AS ft
       FROM artists a
-      WHERE ${matches(db, "a.name", terms)}
+      WHERE ${matchesArtist(db, "a.name", terms)}
     ), scored AS (
       SELECT h.id, h.name, h.photo, ${rankTarget(db, "h.vec", "h.ft", terms)} AS score
       FROM hits h

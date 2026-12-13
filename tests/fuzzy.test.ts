@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { finderAction, finderPages, findPages, mergeAndRankFinderSongs, withoutRepeats } from "../lib/finder";
+import {
+  finderAction,
+  finderPages,
+  findPages,
+  mergeAndRankFinderSongs,
+  mergeFinderArtists,
+  partitionFinderArtists,
+  withoutRepeats,
+} from "../lib/finder";
 import { fold, fuzzyScore, fuzzySort } from "../lib/fuzzy";
+import { scoreFinderArtist } from "../lib/navidrome-search";
 
 describe("fuzzyScore", () => {
   it("matches letters in order, like a fuzzy finder", () => {
@@ -123,5 +132,78 @@ describe("finderAction", () => {
     assert.equal(finderAction({ shift: true, alt: false, ctrlOrMeta: false }), "play");
     assert.equal(finderAction({ shift: false, alt: true, ctrlOrMeta: false }), "next");
     assert.equal(finderAction({ shift: false, alt: false, ctrlOrMeta: true }), "queue");
+  });
+});
+
+describe("artist ranking and promotion", () => {
+  it("scores matching artists strongly and rejects unrelated partial-word hits", () => {
+    assert.ok(scoreFinderArtist("conway the machine", "Conway the Machine") >= 1000);
+    assert.ok(scoreFinderArtist("conway", "Conway the Machine") >= 500);
+    assert.equal(scoreFinderArtist("conway the machine", "Machine Girl"), 0);
+  });
+
+  it("merges played and unplayed Navidrome artists cleanly with neutral ties", () => {
+    const merged = mergeFinderArtists(
+      "alpha",
+      [
+        { artistId: "alpha-b", name: "Alpha B", photo: true, plays: 80, listeners: 4 },
+        { artistId: "conway", name: "Conway the Machine", photo: false, plays: 5, listeners: 1 },
+      ],
+      [
+        { artistId: "alpha-a", name: "Alpha A", cover: "/c/a", photo: false, plays: 0, listeners: 0 },
+        { artistId: "conway", name: "Conway the Machine", cover: "/c/conway", photo: false, plays: 0, listeners: 0 },
+      ],
+    );
+    assert.equal(merged[0]?.name, "Alpha A");
+    assert.equal(merged[1]?.name, "Alpha B");
+    const conway = merged.find((artist) => artist.artistId === "conway");
+    assert.equal(conway?.plays, 5);
+    assert.equal(conway?.cover, "/c/conway");
+  });
+
+  it("pushes matching artists ahead of songs while keeping exact song hits above prefix artists", () => {
+    const conwaySongs = mergeAndRankFinderSongs(
+      "conway the machine",
+      [{ trackId: "t1", title: "Conway Intro", artist: "Conway the Machine", plays: 10 }],
+      [{ trackId: "t2", songId: "s2", title: "Scatter Brain", artist: "Conway the Machine", newSong: true }],
+    );
+    const conwayPartition = partitionFinderArtists(
+      "conway the machine",
+      [
+        { artistId: "machine-girl", name: "Machine Girl", photo: false, plays: 20, listeners: 1 },
+        { artistId: "conway-the-machine", name: "Conway the Machine", photo: false, plays: 0, listeners: 0 },
+      ],
+      conwaySongs,
+    );
+    assert.deepEqual(
+      conwayPartition.promoted.map((artist) => artist.name),
+      ["Conway the Machine"],
+    );
+    assert.deepEqual(
+      conwayPartition.rest.map((artist) => artist.name),
+      ["Machine Girl"],
+    );
+
+    const warSongs = mergeAndRankFinderSongs("war", [{ trackId: "w1", title: "War", artist: "IDLES", plays: 3 }], []);
+    const warPrefixPartition = partitionFinderArtists(
+      "war",
+      [{ artistId: "warlock", name: "Warlock", photo: false, plays: 15, listeners: 2 }],
+      warSongs,
+    );
+    assert.deepEqual(warPrefixPartition.promoted, []);
+    assert.deepEqual(
+      warPrefixPartition.rest.map((artist) => artist.name),
+      ["Warlock"],
+    );
+
+    const warExactPartition = partitionFinderArtists(
+      "war",
+      [{ artistId: "war", name: "War", photo: false, plays: 15, listeners: 2 }],
+      warSongs,
+    );
+    assert.deepEqual(
+      warExactPartition.promoted.map((artist) => artist.name),
+      ["War"],
+    );
   });
 });

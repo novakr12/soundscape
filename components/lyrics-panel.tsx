@@ -3,6 +3,7 @@
 import { type RefObject, useEffect, useRef } from "react";
 import type { PlayerTrack } from "./player";
 import { useLyrics } from "./use-lyrics";
+import { useLyricsScroll } from "./use-lyrics-scroll";
 
 export default function LyricsPanel({
   track,
@@ -20,6 +21,7 @@ export default function LyricsPanel({
   onClose: () => void;
 }) {
   const { loading, failed, lyrics, activeLine: at } = useLyrics({ track, time, playing, audio });
+  const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -37,19 +39,23 @@ export default function LyricsPanel({
     };
   }, []);
 
-  useEffect(() => {
-    const box = list.current?.parentElement;
-    const line = list.current?.children[at] as HTMLElement | undefined;
-    if (!box || !line) return;
-    box.scrollTo({ top: line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2, behavior: "smooth" });
-  }, [at]);
+  const resumeAutoScroll = useLyricsScroll({
+    boxRef: panel,
+    listRef: list,
+    activeLine: at,
+    enabled: Boolean(lyrics?.synced),
+    resetKey: `${track.trackId}|${track.songId ?? ""}`,
+  });
 
   function seek(seconds: number | undefined) {
-    if (seconds !== undefined) onSeek(seconds);
+    if (seconds !== undefined) {
+      resumeAutoScroll();
+      onSeek(seconds);
+    }
   }
 
   return (
-    <section className="queue-panel lyrics-panel" aria-label="Lyrics">
+    <section ref={panel} className="queue-panel lyrics-panel" aria-label="Lyrics">
       <div className="section-head">
         <h2>Lyrics</h2>
         <button type="button" className="secondary" onClick={onClose}>

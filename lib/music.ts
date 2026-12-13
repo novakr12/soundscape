@@ -8,10 +8,12 @@ import {
   findNavidromeArtist,
   getSong,
   type NavidromeSong,
+  searchLibraryFinder,
   searchLibrarySongs,
 } from "./navidrome-library";
 import type { PlayerTrack } from "./player-tracks";
 import { sql } from "./postgres";
+import type { ArtistResult } from "./search";
 
 export type MusicSong = PlayerTrack & {
   album?: string;
@@ -116,6 +118,34 @@ export async function navidromeSongsFor(userId: string, query: string, size: num
   if (!server) return null;
   try {
     return await toMusicSongs(await searchLibrarySongs(server, query, size));
+  } catch {
+    return null;
+  }
+}
+
+export async function navidromeFinderFor(userId: string, query: string, songSize: number, artistSize = 6) {
+  const server = await getNavidrome(userId);
+  if (!server) return null;
+  try {
+    const found = await searchLibraryFinder(server, query, { songSize, artistSize });
+    const mappedSongs = await toMusicSongs(found.songs);
+    const seenArtists = new Set<string>();
+    const mappedArtists: ArtistResult[] = [];
+    for (const artist of found.artists) {
+      const artistId = artistIdFor(artist.name);
+      if (!artistId || seenArtists.has(artistId)) continue;
+      seenArtists.add(artistId);
+      const cover = navidromeCover(artist.coverArt);
+      mappedArtists.push({
+        artistId,
+        name: artist.name,
+        ...(cover ? { cover } : {}),
+        photo: false,
+        plays: 0,
+        listeners: 0,
+      });
+    }
+    return { songs: mappedSongs, artists: mappedArtists };
   } catch {
     return null;
   }

@@ -159,6 +159,58 @@ export async function getLibrarySongs(
 
 const SEARCH_POOL = 100;
 
+export type NavidromeArtistHit = { id: string; name: string; coverArt?: string };
+
+type RawArtistHit = { id?: unknown; name?: unknown; coverArt?: unknown };
+
+function toArtistHits(list: RawArtistHit[] | undefined): NavidromeArtistHit[] {
+  return (list ?? []).flatMap((raw) => {
+    const id = typeof raw.id === "string" ? raw.id : null;
+    const name = text(raw.name);
+    if (!id || !isSongId(id) || !name) return [];
+    const coverArt = text(raw.coverArt);
+    return [{ id, name, ...(coverArt && isSongId(coverArt) ? { coverArt } : {}) }];
+  });
+}
+
+/** Searches Navidrome songs and artists with punctuation fallbacks and ranks exact title matches first. */
+export async function searchLibraryFinder(
+  server: Navidrome,
+  query: string,
+  options: { songSize: number; artistSize: number; libraryId?: string },
+): Promise<{ songs: NavidromeSong[]; artists: NavidromeArtistHit[] }> {
+  const queries = navidromeSearchQueries(query);
+  if (queries.length === 0 || (options.songSize <= 0 && options.artistSize <= 0)) {
+    return { songs: [], artists: [] };
+  }
+  const songPool = options.songSize > 0 ? Math.max(options.songSize, SEARCH_POOL) : 0;
+  const artistCount = Math.max(0, options.artistSize);
+  let foundSongs: NavidromeSong[] = [];
+  let foundArtists: NavidromeArtistHit[] = [];
+  for (const candidate of queries) {
+    const params: [string, string][] = [
+      ["query", candidate],
+      ["songCount", String(songPool)],
+      ["songOffset", "0"],
+      ["artistCount", String(artistCount)],
+      ["albumCount", "0"],
+    ];
+    if (options.libraryId && isSongId(options.libraryId)) params.push(["musicFolderId", options.libraryId]);
+    const result = await call<{ searchResult3?: { song?: RawSong[]; artist?: RawArtistHit[] } }>(
+      server,
+      "search3",
+      params,
+    );
+    foundSongs = songPool > 0 ? songs(result.searchResult3?.song) : [];
+    foundArtists = artistCount > 0 ? toArtistHits(result.searchResult3?.artist) : [];
+    if (foundSongs.length > 0 || foundArtists.length > 0) break;
+  }
+  return {
+    songs: options.songSize > 0 ? rankNavidromeSongs(query, foundSongs).slice(0, options.songSize) : [],
+    artists: artistCount > 0 ? foundArtists.slice(0, artistCount) : [],
+  };
+}
+
 /** Searches Navidrome songs with punctuation fallbacks and ranks exact title matches first. */
 export async function getAllLibrarySongs(
   server: Navidrome,
@@ -167,7 +219,7 @@ export async function getAllLibrarySongs(
 ): Promise<NavidromeSong[]> {
   if (!isSongId(libraryId)) return [];
   const batchSize = options?.batchSize ?? 500;
-  const maxBatches = options?.maxBatches ?? 10;
+  const maxBatches = options?.maxBatches ?? 100;
   const seen = new Set<string>();
   const all: NavidromeSong[] = [];
   for (let batch = 0; batch < maxBatches; batch++) {
@@ -185,12 +237,13 @@ export async function getAllLibrarySongs(
       });
       return albumIds.length > 0 ? getSongsOfAlbums(server, albumIds) : [];
     }
+    const addedBefore = all.length;
     for (const song of found) {
       if (seen.has(song.id)) continue;
       seen.add(song.id);
       all.push(song);
     }
-    if (found.length < batchSize) break;
+    if (found.length < batchSize || all.length === addedBefore) break;
   }
   return all;
 }
@@ -201,15 +254,8 @@ export async function searchLibrarySongs(
   size: number,
   options?: { libraryId?: string },
 ): Promise<NavidromeSong[]> {
-  const queries = navidromeSearchQueries(query);
-  if (queries.length === 0 || size <= 0) return [];
-  const pool = Math.max(size, SEARCH_POOL);
-  let found: NavidromeSong[] = [];
-  for (const candidate of queries) {
-    found = await getLibrarySongs(server, { libraryId: options?.libraryId, query: candidate, offset: 0, size: pool });
-    if (found.length > 0) break;
-  }
-  return rankNavidromeSongs(query, found).slice(0, size);
+  return (await searchLibraryFinder(server, query, { songSize: size, artistSize: 0, libraryId: options?.libraryId }))
+    .songs;
 }
 
 export async function getSong(server: Navidrome, songId: string) {

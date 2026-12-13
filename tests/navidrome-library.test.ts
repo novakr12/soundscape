@@ -7,8 +7,10 @@ import {
   byDiscAndTrack,
   dedupeAlbumCards,
   extractPlaylistId,
+  getAllLibrarySongs,
   getLibrarySongs,
   parseTrackNumber,
+  searchLibraryFinder,
 } from "../lib/navidrome-library";
 
 describe("parseTrackNumber", () => {
@@ -131,6 +133,93 @@ describe("OpenSubsonic compatibility", () => {
       const creates = calls.filter((c) => c.method === "createPlaylist");
       assert.equal(creates[0]?.params.get("playlistId"), "pl:omitted");
       assert.equal(creates[1]?.params.get("playlistId"), "pl:case");
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("getAllLibrarySongs", () => {
+  it("paginates past 10 batches with default maxBatches", async () => {
+    const catalog = Array.from({ length: 24 }, (_, idx) => ({
+      id: `tr:${idx + 1}`,
+      title: `Track ${idx + 1}`,
+      artist: "Artist",
+    }));
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "", "http://localhost");
+      const offset = Number(url.searchParams.get("songOffset") ?? "0");
+      const count = Number(url.searchParams.get("songCount") ?? "500");
+      const slice = catalog.slice(offset, offset + count);
+      res.end(JSON.stringify({ "subsonic-response": { status: "ok", searchResult3: { song: slice } } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const songs = await getAllLibrarySongs({ url: baseUrl, username: "dj", password: "secret" }, "lib:1", {
+        batchSize: 2,
+      });
+      assert.equal(songs.length, 24);
+      assert.equal(songs[0]?.id, "tr:1");
+      assert.equal(songs[23]?.id, "tr:24");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("stops immediately when a server repeats the same batch across offsets", async () => {
+    let calls = 0;
+    const repeated = [
+      { id: "tr:1", title: "One", artist: "Artist" },
+      { id: "tr:2", title: "Two", artist: "Artist" },
+    ];
+    const server = createServer((_req, res) => {
+      calls += 1;
+      res.end(JSON.stringify({ "subsonic-response": { status: "ok", searchResult3: { song: repeated } } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const songs = await getAllLibrarySongs({ url: baseUrl, username: "dj", password: "secret" }, "lib:1", {
+        batchSize: 2,
+      });
+      assert.equal(songs.length, 2);
+      assert.equal(calls, 2);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("searchLibraryFinder", () => {
+  it("returns matching artists alongside ranked songs from search3", async () => {
+    const server = createServer((_req, res) => {
+      res.end(
+        JSON.stringify({
+          "subsonic-response": {
+            status: "ok",
+            searchResult3: {
+              artist: [{ id: "ar:1", name: "Conway the Machine", coverArt: "cv:1" }],
+              song: [
+                { id: "tr:2", title: "Scatter Brain", artist: "Conway the Machine" },
+                { id: "tr:1", title: "Conway Intro", artist: "Conway the Machine" },
+              ],
+            },
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const result = await searchLibraryFinder(
+        { url: baseUrl, username: "dj", password: "secret" },
+        "conway the machine",
+        { songSize: 12, artistSize: 6 },
+      );
+      assert.deepEqual(result.artists, [{ id: "ar:1", name: "Conway the Machine", coverArt: "cv:1" }]);
+      assert.equal(result.songs.length, 2);
+      assert.equal(result.songs[0]?.title, "Conway Intro");
     } finally {
       server.close();
     }

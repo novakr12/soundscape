@@ -11,6 +11,7 @@ import {
   findPages,
   mergeAndRankFinderSongs,
   NO_RESULTS,
+  partitionFinderArtists,
 } from "@/lib/finder";
 import { MIN_QUERY_LENGTH } from "@/lib/search-limits";
 import Cover from "./cover";
@@ -141,7 +142,24 @@ export default function Finder({ username, admin }: { username: string | null; a
     }));
     const fresh = answered === wanted ? results : NO_RESULTS;
     const rankedSongs = mergeAndRankFinderSongs(wanted, fresh.songs, fresh.library);
+    const { promoted: promotedArtists, rest: otherArtists } = partitionFinderArtists(
+      wanted,
+      fresh.artists,
+      rankedSongs,
+    );
+    const toArtistItem = (artist: FinderResults["artists"][number]): Item => ({
+      key: `artist:${artist.artistId}`,
+      kind: "Artist",
+      title: artist.name,
+      cover: artist.cover,
+      round: artist.photo,
+      href:
+        artist.plays > 0
+          ? `/artist/${encodeURIComponent(artist.artistId)}`
+          : `/artist/${encodeURIComponent(artist.artistId)}?name=${encodeURIComponent(artist.name)}`,
+    });
     const music: Item[] = [
+      ...promotedArtists.map(toArtistItem),
       ...rankedSongs.map((song) => ({
         key: song.key,
         kind: song.kind,
@@ -151,14 +169,7 @@ export default function Finder({ username, admin }: { username: string | null; a
         href: song.href,
         track: song.track,
       })),
-      ...fresh.artists.map((artist) => ({
-        key: `artist:${artist.artistId}`,
-        kind: "Artist",
-        title: artist.name,
-        cover: artist.cover,
-        round: artist.photo,
-        href: `/artist/${encodeURIComponent(artist.artistId)}`,
-      })),
+      ...otherArtists.map(toArtistItem),
       ...fresh.albums.map((album) => ({
         key: `album:${album.albumId}`,
         kind: "Album",
