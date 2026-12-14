@@ -55,7 +55,7 @@ import { useNativePort } from "./use-native-port";
 import { usePlayMode } from "./use-play-mode";
 import { usePlayQueue } from "./use-play-queue";
 import { usePlayerBridge } from "./use-player-bridge";
-import { usePlayerOptions } from "./use-player-options";
+import { useDynamicAccent, usePlayerOptions } from "./use-player-options";
 import { usePlayerPanels } from "./use-player-panels";
 import { useRadio } from "./use-radio";
 import { forgetSavedTime, takeSavedQueue, useSavedQueue } from "./use-saved-queue";
@@ -224,6 +224,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [following, setFollowing] = useState<string | null>(null);
   const { native, nativeRef, port, tellNative } = useNativePort(() => setFollowing(null));
   const followed = following ? (link.devices.find((device) => device.id === following) ?? native) : native;
+  const activeCover = (followed ? followed.state.track?.cover : current?.cover) ?? null;
+  useDynamicAccent(options, activeCover);
   const here = followed !== null && native !== null && followed.id === native.id;
   const party = useParty(username, () => nativeRef.current?.id ?? link.me?.id ?? null);
   const partyRef = useRef(party);

@@ -23,6 +23,7 @@ export type PlayerOptions = {
   theme: ThemeMode;
   accent: string;
   accentIcon: boolean;
+  accentFromCover: boolean;
   equalizer: EqualizerOptions;
 };
 
@@ -43,6 +44,7 @@ export const DEFAULT_OPTIONS: PlayerOptions = {
   theme: DEFAULT_THEME,
   accent: DEFAULT_ACCENT,
   accentIcon: false,
+  accentFromCover: false,
   equalizer: DEFAULT_EQUALIZER,
 };
 
@@ -70,6 +72,8 @@ export function readOptions(raw: unknown): PlayerOptions {
     theme: isThemeMode(saved.theme) ? saved.theme : DEFAULT_OPTIONS.theme,
     accent: isAccent(saved.accent) ? saved.accent.toLowerCase() : DEFAULT_OPTIONS.accent,
     accentIcon: typeof saved.accentIcon === "boolean" ? saved.accentIcon : DEFAULT_OPTIONS.accentIcon,
+    accentFromCover:
+      typeof saved.accentFromCover === "boolean" ? saved.accentFromCover : DEFAULT_OPTIONS.accentFromCover,
     equalizer: readEqualizer(saved.equalizer),
   };
 }

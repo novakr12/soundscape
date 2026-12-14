@@ -72,6 +72,7 @@ describe("volume levelling", () => {
       theme: "system",
       accent: "#1db954",
       accentIcon: false,
+      accentFromCover: false,
       equalizer: { enabled: false, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
     });
     assert.deepEqual(
@@ -87,6 +88,7 @@ describe("volume levelling", () => {
         theme: "dark",
         accent: "#8b5cf6",
         accentIcon: true,
+        accentFromCover: true,
         equalizer: { enabled: true, bands: [4, 3, 1.5, 0, -1, 0, 1.5, 3, 3.5, 4] },
       }),
       {
@@ -101,6 +103,7 @@ describe("volume levelling", () => {
         theme: "dark",
         accent: "#8b5cf6",
         accentIcon: true,
+        accentFromCover: true,
         equalizer: { enabled: true, bands: [4, 3, 1.5, 0, -1, 0, 1.5, 3, 3.5, 4] },
       },
     );
@@ -117,6 +120,7 @@ describe("volume levelling", () => {
         theme: "sepia",
         accent: "green",
         accentIcon: "yes",
+        accentFromCover: "yes",
         equalizer: { enabled: "yes", bands: [1, 2] },
       }),
       {
@@ -131,6 +135,7 @@ describe("volume levelling", () => {
         theme: "system",
         accent: "#1db954",
         accentIcon: false,
+        accentFromCover: false,
         equalizer: { enabled: false, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
       },
     );

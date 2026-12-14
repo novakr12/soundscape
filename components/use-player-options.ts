@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { paintAccent } from "@/lib/accent";
+import { paintAccent, resolveEffectiveAccent } from "@/lib/accent";
 import { nativePort } from "@/lib/app-bridge";
+import { sampleCoverColor } from "@/lib/cover-color";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
 import { paintTheme, syncThemeColor } from "@/lib/theme";
 
@@ -15,7 +16,6 @@ export function usePlayerOptions() {
       watchOptions((next) => {
         paintTheme(next.theme, document.documentElement);
         syncThemeColor(next.theme, document);
-        paintAccent(next.accent, document.documentElement);
         try {
           const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
           bridge?.postMessage(JSON.stringify({ do: "icon", accent: next.accentIcon ? next.accent : null }));
@@ -28,4 +28,44 @@ export function usePlayerOptions() {
   );
 
   return { options, optionsRef };
+}
+
+export function useDynamicAccent(
+  options: Pick<PlayerOptions, "accent" | "accentFromCover">,
+  activeCover: string | null,
+) {
+  const [coverTint, setCoverTint] = useState<{ src: string; color: string | null }>({ src: "", color: null });
+
+  useEffect(() => {
+    if (!options.accentFromCover || !activeCover) {
+      setCoverTint({ src: "", color: null });
+      return;
+    }
+    const stop = new AbortController();
+    sampleCoverColor(activeCover, stop.signal).then((color) => {
+      if (!stop.signal.aborted) setCoverTint({ src: activeCover, color });
+    });
+    return () => {
+      stop.abort();
+    };
+  }, [options.accentFromCover, activeCover]);
+
+  const matchedCoverColor =
+    options.accentFromCover && activeCover && coverTint.src === activeCover ? coverTint.color : null;
+  const effectiveAccent = resolveEffectiveAccent(options.accent, options.accentFromCover, matchedCoverColor);
+
+  useEffect(() => {
+    paintAccent(effectiveAccent, document.documentElement);
+    try {
+      const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
+      bridge?.postMessage(
+        JSON.stringify({
+          do: "accent",
+          accent: effectiveAccent,
+          fallback: options.accent,
+          fromCover: options.accentFromCover,
+        }),
+      );
+    } catch {}
+  }, [effectiveAccent, options.accent, options.accentFromCover]);
 }

@@ -47,6 +47,14 @@ export default function AccentSettings() {
           Custom
         </label>
       </div>
+      <label className="app-toggle">
+        <input
+          type="checkbox"
+          checked={options.accentFromCover}
+          onChange={(event) => change({ accentFromCover: event.target.checked })}
+        />{" "}
+        Match album cover color
+      </label>
       {inApp && (
         <label className="app-toggle">
           <input

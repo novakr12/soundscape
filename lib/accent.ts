@@ -15,6 +15,15 @@ export function isAccent(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
 
+export function resolveEffectiveAccent(
+  savedAccent: string,
+  accentFromCover: boolean,
+  coverColor: string | null | undefined,
+): string {
+  if (accentFromCover && isAccent(coverColor)) return coverColor.toLowerCase();
+  return isAccent(savedAccent) ? savedAccent.toLowerCase() : DEFAULT_ACCENT;
+}
+
 export function paintAccent(
   accent: unknown,
   root: { style: { setProperty(name: string, value: string): void; removeProperty(name: string): unknown } },

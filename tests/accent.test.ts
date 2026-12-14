@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ACCENT_PRESETS, paintAccent } from "../lib/accent";
+import { ACCENT_PRESETS, paintAccent, resolveEffectiveAccent } from "../lib/accent";
 import { ACCENT_SCRIPT, readOptions } from "../lib/player-options";
 
 function root() {
@@ -51,5 +51,12 @@ describe("accent", () => {
       { documentElement: page },
     );
     assert.equal(page.set.get("--accent"), "#ef4444");
+  });
+
+  it("matches album cover color when enabled and falls back cleanly otherwise", () => {
+    assert.equal(resolveEffectiveAccent("#3b82f6", false, "#ec4899"), "#3b82f6");
+    assert.equal(resolveEffectiveAccent("#3b82f6", true, "#EC4899"), "#ec4899");
+    assert.equal(resolveEffectiveAccent("#3b82f6", true, null), "#3b82f6");
+    assert.equal(resolveEffectiveAccent("#3b82f6", true, "bad"), "#3b82f6");
   });
 });
