@@ -31,10 +31,20 @@ export function usePlayerOptions() {
 }
 
 export function useDynamicAccent(
-  options: Pick<PlayerOptions, "accent" | "accentFromCover">,
+  options: Pick<PlayerOptions, "accent" | "accentFromCover" | "theme">,
   activeCover: string | null,
 ) {
   const [coverTint, setCoverTint] = useState<{ src: string; color: string | null }>({ src: "", color: null });
+  const [systemDark, setSystemDark] = useState(true);
+
+  useEffect(() => {
+    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!query) return;
+    setSystemDark(query.matches);
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     if (!options.accentFromCover || !activeCover) {
@@ -52,7 +62,8 @@ export function useDynamicAccent(
 
   const matchedCoverColor =
     options.accentFromCover && activeCover && coverTint.src === activeCover ? coverTint.color : null;
-  const effectiveAccent = resolveEffectiveAccent(options.accent, options.accentFromCover, matchedCoverColor);
+  const dark = options.theme === "dark" || (options.theme === "system" && systemDark);
+  const effectiveAccent = resolveEffectiveAccent(options.accent, options.accentFromCover, matchedCoverColor, dark);
 
   useEffect(() => {
     paintAccent(effectiveAccent, document.documentElement);

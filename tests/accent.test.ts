@@ -56,6 +56,8 @@ describe("accent", () => {
   it("matches album cover color when enabled and falls back cleanly otherwise", () => {
     assert.equal(resolveEffectiveAccent("#3b82f6", false, "#ec4899"), "#3b82f6");
     assert.equal(resolveEffectiveAccent("#3b82f6", true, "#EC4899"), "#ec4899");
+    assert.equal(resolveEffectiveAccent("#3b82f6", true, "#c8c8d0", true), "#c8c8d0");
+    assert.equal(resolveEffectiveAccent("#3b82f6", true, "#c8c8d0", false), "#52525b");
     assert.equal(resolveEffectiveAccent("#3b82f6", true, null), "#3b82f6");
     assert.equal(resolveEffectiveAccent("#3b82f6", true, "bad"), "#3b82f6");
   });

@@ -1,3 +1,5 @@
+import { MONOCHROME_ACCENT_DARK, MONOCHROME_ACCENT_LIGHT } from "./ambient-color";
+
 export const DEFAULT_ACCENT = "#1db954";
 
 export const ACCENT_PRESETS = [
@@ -19,8 +21,12 @@ export function resolveEffectiveAccent(
   savedAccent: string,
   accentFromCover: boolean,
   coverColor: string | null | undefined,
+  dark = true,
 ): string {
-  if (accentFromCover && isAccent(coverColor)) return coverColor.toLowerCase();
+  if (accentFromCover && isAccent(coverColor)) {
+    const normalized = coverColor.toLowerCase();
+    return !dark && normalized === MONOCHROME_ACCENT_DARK ? MONOCHROME_ACCENT_LIGHT : normalized;
+  }
   return isAccent(savedAccent) ? savedAccent.toLowerCase() : DEFAULT_ACCENT;
 }
 

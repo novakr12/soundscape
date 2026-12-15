@@ -156,7 +156,7 @@
   height: 1.35rem;
   display: flex;
   align-items: center;
-  --waveform-rest: color-mix(in srgb, var(--muted) 38%, transparent);
+  --waveform-rest: color-mix(in srgb, var(--muted) 26%, transparent);
   --waveform-fill: var(--accent);
   --waveform-empty: var(--waveform-rest);
 }

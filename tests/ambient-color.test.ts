@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractAmbientColor } from "../lib/ambient-color";
+import { extractAmbientColor, MONOCHROME_ACCENT_DARK } from "../lib/ambient-color";
 
 function solidPixels(count: number, r: number, g: number, b: number, a = 255) {
   const out = new Uint8ClampedArray(count * 4);
@@ -23,12 +23,21 @@ function rgbChannels(hex: string) {
 }
 
 describe("extractAmbientColor", () => {
-  it("returns null for empty, transparent, or grayscale pixel buffers", () => {
+  it("returns null only for empty or fully transparent pixel buffers", () => {
     assert.equal(extractAmbientColor([]), null);
     assert.equal(extractAmbientColor(solidPixels(16, 230, 40, 40, 0)), null);
-    assert.equal(extractAmbientColor(solidPixels(16, 128, 128, 128)), null);
-    assert.equal(extractAmbientColor(solidPixels(16, 10, 12, 11)), null);
-    assert.equal(extractAmbientColor(solidPixels(16, 250, 248, 249)), null);
+  });
+
+  it("returns a neutral monochrome accent for black, white, or grayscale covers", () => {
+    assert.equal(extractAmbientColor(solidPixels(16, 128, 128, 128)), MONOCHROME_ACCENT_DARK);
+    assert.equal(extractAmbientColor(solidPixels(16, 10, 12, 11)), MONOCHROME_ACCENT_DARK);
+    assert.equal(extractAmbientColor(solidPixels(16, 250, 248, 249)), MONOCHROME_ACCENT_DARK);
+
+    const mostlyBwWithNoise = new Uint8ClampedArray([
+      ...solidPixels(575, 240, 240, 240),
+      ...solidPixels(1, 200, 90, 90),
+    ]);
+    assert.equal(extractAmbientColor(mostlyBwWithNoise), MONOCHROME_ACCENT_DARK);
   });
 
   it("extracts a balanced mid-tone hex matching dominant vibrant pixels", () => {

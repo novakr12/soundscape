@@ -44,6 +44,50 @@ describe("volume levelling", () => {
     assert.equal(playingAnAlbum([a, other], 0), false);
     assert.equal(playingAnAlbum([{ artist: "Band" }, { artist: "Band" }], 0), false);
     assert.equal(playingAnAlbum([a], 0), false);
+
+    // Featured/collab artists on the same album are recognized as the same album.
+    assert.equal(
+      playingAnAlbum(
+        [
+          { artist: "Pendulum", album: "Immersion" },
+          { artist: "Pendulum • In Flames", album: "Immersion" },
+        ],
+        0,
+      ),
+      true,
+    );
+    assert.equal(
+      playingAnAlbum(
+        [
+          { artist: "Band", album: "Record" },
+          { artist: "Band feat. Guest", album: "Record" },
+        ],
+        1,
+      ),
+      true,
+    );
+
+    // Shared albumId or albumHref links compilation/Various Artists tracks to the same album.
+    assert.equal(
+      playingAnAlbum(
+        [
+          { artist: "Artist One", album: "OST", albumId: "al-ost" },
+          { artist: "Artist Two", album: "OST", albumId: "al-ost" },
+        ],
+        0,
+      ),
+      true,
+    );
+    assert.equal(
+      playingAnAlbum(
+        [
+          { artist: "Artist One", album: "OST", albumHref: "/album/ost-1" },
+          { artist: "Artist Two", album: "OST", albumHref: "/album/ost-1?artist=Various&title=OST" },
+        ],
+        0,
+      ),
+      true,
+    );
   });
 
   it("keeps the gain when the queue is saved and restored", () => {

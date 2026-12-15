@@ -37,11 +37,16 @@ function hexByte(value: number) {
   return value.toString(16).padStart(2, "0");
 }
 
+export const MONOCHROME_ACCENT_DARK = "#c8c8d0";
+export const MONOCHROME_ACCENT_LIGHT = "#52525b";
+
 export function extractAmbientColor(pixels: ArrayLike<number>): string | null {
   const buckets = Array.from({ length: 12 }, () => ({ weight: 0, r: 0, g: 0, b: 0 }));
+  let opaqueCount = 0;
   for (let i = 0; i + 3 < pixels.length; i += 4) {
     const alpha = pixels[i + 3];
     if (alpha < 128) continue;
+    opaqueCount++;
     const r = pixels[i] / 255;
     const g = pixels[i + 1] / 255;
     const b = pixels[i + 2] / 255;
@@ -59,11 +64,13 @@ export function extractAmbientColor(pixels: ArrayLike<number>): string | null {
     bucket.b += b * weight;
   }
 
+  if (opaqueCount === 0) return null;
+
   let best = buckets[0];
   for (const bucket of buckets) {
     if (bucket.weight > best.weight) best = bucket;
   }
-  if (best.weight <= 0) return null;
+  if (best.weight <= 0 || best.weight < opaqueCount * 0.002) return MONOCHROME_ACCENT_DARK;
 
   const [hue, sat, lightness] = rgbToHsl(best.r / best.weight, best.g / best.weight, best.b / best.weight);
   const balancedSat = Math.min(0.72, Math.max(0.38, sat));
