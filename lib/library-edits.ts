@@ -20,6 +20,16 @@ export async function moveTrack(tx: Tx, fromId: string, intoId: string, artistId
   if (fromId === intoId) return;
   const fromCover = coverUrl(fromId);
   const intoCover = coverUrl(intoId);
+  const existingRows = await tx`
+    SELECT id, cover, navidrome_cover FROM tracks WHERE id = ANY(${[fromId, intoId]})`;
+  const fromRow = existingRows.find((row) => row.id === fromId);
+  const intoRow = existingRows.find((row) => row.id === intoId);
+  const upgradeCover = Boolean(
+    intoRow &&
+      fromRow?.navidrome_cover &&
+      fromRow.cover === fromCover &&
+      (!intoRow.navidrome_cover || intoRow.cover !== intoCover),
+  );
   await tx`
     INSERT INTO tracks (id, title, artist_id, album_id, album_source, track_number, duration_ms, mbid, cover,
                         deezer_id, deezer_missing, deezer_album_missing, navidrome_cover, navidrome_user,
@@ -33,9 +43,18 @@ export async function moveTrack(tx: Tx, fromId: string, intoId: string, artistId
     ON CONFLICT (id) DO NOTHING`;
   await tx`
     UPDATE tracks target SET
-      cover = coalesce(target.cover, CASE WHEN other.cover = ${fromCover} THEN ${intoCover} ELSE other.cover END),
-      navidrome_cover = coalesce(target.navidrome_cover, other.navidrome_cover),
-      navidrome_user = CASE WHEN target.navidrome_cover IS NULL THEN other.navidrome_user ELSE target.navidrome_user END,
+      cover = CASE
+        WHEN ${upgradeCover} THEN ${intoCover}
+        ELSE coalesce(target.cover, CASE WHEN other.cover = ${fromCover} THEN ${intoCover} ELSE other.cover END)
+      END,
+      navidrome_cover = CASE
+        WHEN ${upgradeCover} THEN other.navidrome_cover
+        ELSE coalesce(target.navidrome_cover, other.navidrome_cover)
+      END,
+      navidrome_user = CASE
+        WHEN ${upgradeCover} OR target.navidrome_cover IS NULL THEN other.navidrome_user
+        ELSE target.navidrome_user
+      END,
       deezer_id = coalesce(target.deezer_id, other.deezer_id),
       duration_ms = coalesce(target.duration_ms, other.duration_ms),
       mbid = coalesce(target.mbid, other.mbid),
@@ -57,6 +76,9 @@ export async function moveTrack(tx: Tx, fromId: string, intoId: string, artistId
   await tx`UPDATE track_aliases SET track_id = ${intoId} WHERE track_id = ${fromId}`;
   const fromCacheKeys = coverCacheKeys(fromId);
   const intoCacheKeys = coverCacheKeys(intoId);
+  if (upgradeCover) {
+    await tx`DELETE FROM cover_cache WHERE track_id = ANY(${intoCacheKeys})`;
+  }
   for (let i = 0; i < fromCacheKeys.length; i++) {
     await tx`
       INSERT INTO cover_cache (track_id, type, data, expires_at)

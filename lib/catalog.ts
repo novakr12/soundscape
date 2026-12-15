@@ -10,7 +10,7 @@ const SAME_RECORDING = new RegExp(
 const TRAILING_BRACKETS = /\s*[([]([^()[\]]*)[)\]]\s*$/;
 const TRAILING_DASH = /\s+-\s+([^-]+)$/;
 const BRACKETED_CREDIT = /\s*[([](?:feat\.?|ft\.?|featuring|with|prod\.|produced by)\s[^)\]]*[)\]]/gi;
-const BARE_CREDIT = /\s+(?:feat\.?|ft\.?|featuring|prod\.)\s.*$/i;
+const BARE_CREDIT = /[\s,;:-]+(?:feat\.?|ft\.?|featuring|prod\.)\s.*$/i;
 
 export function fold(text: string) {
   return text
@@ -79,4 +79,14 @@ export function isSongId(id: string) {
 
 export function trackIdFor(artist: string, title: string) {
   return `${slug(songArtist(artist))}-${slug(songTitle(title))}`;
+}
+
+export function canonicalTrackKey(artist: string, title: string): string | null {
+  const primary = artistIdFor(mainArtist(artist));
+  const cleanTitle = slug(songTitle(title));
+  return primary && cleanTitle ? `${primary}\0${cleanTitle}` : null;
+}
+
+export function isPrimaryArtistOnly(artist: string) {
+  return artistIdFor(artist) === artistIdFor(mainArtist(artist));
 }

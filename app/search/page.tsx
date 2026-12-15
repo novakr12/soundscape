@@ -4,6 +4,7 @@ import Link from "next/link";
 import Cover from "@/components/cover";
 import { ArtistLink, SongLink } from "@/components/music-links";
 import MusicList from "@/components/music-list";
+import { dedupeSearchSongs } from "@/lib/finder";
 import { navidromeSongsFor } from "@/lib/music";
 import { MIN_QUERY_LENGTH, searchAlbums, searchArtists, searchSongs, searchUsers } from "@/lib/search";
 import { currentUserId } from "@/lib/session";
@@ -26,14 +27,15 @@ export default async function SearchPage({ searchParams }: Props) {
   const viewer = await currentUserId();
   const [songs, artists, albums, users, library] = ready
     ? await Promise.all([
-        searchSongs(query),
+        searchSongs(query, 16),
         searchArtists(query),
         searchAlbums(query),
         searchUsers(query, viewer),
         viewer ? navidromeSongsFor(viewer, query, NAVIDROME_RESULTS) : null,
       ])
     : [[], [], [], [], null];
-  const nothing = songs.length + artists.length + albums.length + users.length + (library?.length ?? 0) === 0;
+  const dedupedSongs = dedupeSearchSongs(songs, library).slice(0, 8);
+  const nothing = dedupedSongs.length + artists.length + albums.length + users.length + (library?.length ?? 0) === 0;
 
   return (
     <>
@@ -56,11 +58,11 @@ export default async function SearchPage({ searchParams }: Props) {
         <p className="muted">Nothing found for &ldquo;{query}&rdquo;.</p>
       ) : (
         <>
-          {songs.length > 0 && (
+          {dedupedSongs.length > 0 && (
             <section>
               <h2>Songs</h2>
               <ul className="listening-list">
-                {songs.map((song) => (
+                {dedupedSongs.map((song) => (
                   <li key={song.trackId}>
                     <Cover src={song.cover} />
                     <span className="listening-info">

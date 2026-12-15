@@ -1,5 +1,6 @@
 import { linkAlbums } from "./albums";
 import { artistIdFor, fold, mainArtist } from "./catalog";
+import { coverUrl } from "./cover-size";
 import { request } from "./http";
 import { sql } from "./postgres";
 
@@ -245,9 +246,13 @@ export async function getPreviewUrl(deezerId: number): Promise<string | null> {
 }
 
 async function saveMatch(trackId: string, match: DeezerMatch) {
+  const navCover = coverUrl(trackId);
   await sql`
-    UPDATE tracks SET deezer_id = ${match.deezerId}, cover = ${match.cover}, duration_ms = ${match.durationMs},
-                      deezer_missing = false
+    UPDATE tracks
+    SET deezer_id = ${match.deezerId},
+        cover = CASE WHEN navidrome_cover IS NOT NULL THEN ${navCover} ELSE ${match.cover} END,
+        duration_ms = coalesce(duration_ms, ${match.durationMs}),
+        deezer_missing = false
     WHERE id = ${trackId}`;
   if (match.album) await linkAlbums([{ trackId, album: match.album }], "deezer");
 }
@@ -314,7 +319,8 @@ export async function ensureDeezerId(trackId: string): Promise<number | null> {
 export type TrackDetails = { cover: string; durationMs?: number };
 
 export async function findTrackDetails(trackId: string, artist: string, title: string): Promise<TrackDetails | null> {
-  const [row] = await sql`SELECT cover, duration_ms FROM tracks WHERE id = ${trackId}`;
+  const [row] = await sql`SELECT cover, navidrome_cover, duration_ms FROM tracks WHERE id = ${trackId}`;
+  if (row?.navidrome_cover) return { cover: coverUrl(trackId), durationMs: row.duration_ms ?? undefined };
   if (row?.cover) return { cover: row.cover, durationMs: row.duration_ms ?? undefined };
 
   const match = await findDeezerTrack(artist, title);

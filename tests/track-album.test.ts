@@ -3,14 +3,21 @@ import { describe, it } from "node:test";
 import { libraryAlbum, resolveTrackCover } from "../lib/track-album";
 
 describe("resolveTrackCover", () => {
-  it("prefers a valid direct cover over Navidrome art IDs", () => {
+  it("prefers local server covers and Navidrome art IDs over external URLs", () => {
     assert.equal(
       resolveTrackCover({
         cover: "  https://cdn.example/cover.jpg  ",
         navidromeCover: "al-1",
         coverArt: "al-2",
       }),
-      "https://cdn.example/cover.jpg",
+      "/api/navidrome/cover/al-2",
+    );
+    assert.equal(
+      resolveTrackCover({
+        cover: "https://cdn.example/cover.jpg",
+        navidromeCover: " al-1 ",
+      }),
+      "/api/navidrome/cover/al-1",
     );
     assert.equal(
       resolveTrackCover({
@@ -21,10 +28,14 @@ describe("resolveTrackCover", () => {
     );
   });
 
-  it("falls back to navidromeCover and then coverArt when valid", () => {
+  it("falls back to external covers when no Navidrome art ID is valid", () => {
     assert.equal(
-      resolveTrackCover({ cover: null, navidromeCover: " al-1 ", coverArt: "al-2" }),
-      "/api/navidrome/cover/al-1",
+      resolveTrackCover({
+        cover: "  https://cdn.example/cover.jpg  ",
+        navidromeCover: "bad/id",
+        coverArt: " ",
+      }),
+      "https://cdn.example/cover.jpg",
     );
     assert.equal(
       resolveTrackCover({ cover: "   ", navidromeCover: "bad/id", coverArt: "al-2" }),

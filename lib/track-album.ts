@@ -28,12 +28,12 @@ export function resolveTrackCover(input: {
   coverArt?: string | null;
 }): string | undefined {
   const direct = safeCoverUrl(input.cover);
-  if (direct) return direct;
-  for (const candidate of [input.navidromeCover, input.coverArt]) {
+  if (direct?.startsWith("/api/")) return direct;
+  for (const candidate of [input.coverArt, input.navidromeCover]) {
     const art = candidate?.trim();
     if (art && isSongId(art)) return `/api/navidrome/cover/${encodeURIComponent(art)}`;
   }
-  return undefined;
+  return direct;
 }
 
 export async function knownTrackInfo(trackId: string): Promise<KnownTrackInfo> {

@@ -1,6 +1,7 @@
 import { cleanAlbum, linkAlbums } from "./albums";
 import { resolveTracks } from "./aliases";
 import { artistIdFor, mainArtist, slug, songArtist, songTitle } from "./catalog";
+import { coverCacheKeys, coverUrl } from "./covers";
 import { saveTracks } from "./imports";
 import { getNavidrome } from "./navidrome";
 import {
@@ -191,11 +192,17 @@ export async function saveNavidromeSong(userId: string, songId: string): Promise
     },
   ]);
   if (song.coverArt) {
+    const [existing] = await sql`SELECT navidrome_cover FROM tracks WHERE id = ${trackId}`;
     await sql`
       UPDATE tracks
-      SET navidrome_cover = coalesce(navidrome_cover, ${song.coverArt}),
-          navidrome_user = CASE WHEN navidrome_cover IS NULL THEN ${userId} ELSE navidrome_user END
+      SET cover = ${coverUrl(trackId)},
+          navidrome_cover = ${song.coverArt},
+          navidrome_user = ${userId},
+          navidrome_checked_at = NULL
       WHERE id = ${trackId}`;
+    if (existing?.navidrome_cover && existing.navidrome_cover !== song.coverArt) {
+      await sql`DELETE FROM cover_cache WHERE track_id = ANY(${coverCacheKeys(trackId)})`;
+    }
   }
   if (song.album) await linkAlbums([{ trackId, album: song.album, number: song.track }]);
   return trackId;

@@ -2,9 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { isAdmin } from "@/lib/admin";
+import { fillCoversFromNavidrome } from "@/lib/covers";
 import { findDuplicatePlays, removeDuplicatePlays, usersWithPlays } from "@/lib/dedupe";
+import { type DuplicateSongMerge, findDuplicateSongs, mergeDuplicateSongs } from "@/lib/dedupe-tracks";
 import { clearErrors } from "@/lib/errors";
 import { LibraryEditError, mergeArtist, mergeSong, renameArtist, renameSong } from "@/lib/library-edits";
+import { sql } from "@/lib/postgres";
 import { currentUserId } from "@/lib/session";
 
 export async function clearServerErrors() {
@@ -41,6 +44,41 @@ export async function removeDuplicates(): Promise<DuplicatesResult> {
     removed += await removeDuplicatePlays(username, duplicates);
   }
   return { users: [], removed };
+}
+
+export type DuplicateSongsResult = {
+  error?: string;
+  duplicates?: DuplicateSongMerge[];
+  merged?: number;
+};
+
+export async function findDuplicateSongsAction(): Promise<DuplicateSongsResult> {
+  if (!(await allowed())) return { error: "Only admins can do this." };
+  return { duplicates: await findDuplicateSongs() };
+}
+
+export async function mergeDuplicateSongsAction(): Promise<DuplicateSongsResult> {
+  if (!(await allowed())) return { error: "Only admins can do this." };
+  const duplicates = await findDuplicateSongs();
+  const merged = await mergeDuplicateSongs(duplicates);
+  revalidatePath("/", "layout");
+  return { duplicates: [], merged };
+}
+
+export type NavidromeCoversResult = {
+  error?: string;
+  updated?: number;
+};
+
+export async function refreshNavidromeCoversAction(): Promise<NavidromeCoversResult> {
+  if (!(await allowed())) return { error: "Only admins can do this." };
+  const users = await sql`SELECT user_id FROM navidrome_settings ORDER BY user_id`;
+  let updated = 0;
+  for (const row of users) {
+    updated += await fillCoversFromNavidrome(row.user_id as string, 5000, Date.now(), { replaceExternal: true });
+  }
+  revalidatePath("/", "layout");
+  return { updated };
 }
 
 export type LibraryEditResult = { error?: string; path?: string };

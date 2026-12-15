@@ -54,7 +54,7 @@ export async function connectNavidrome(_previous: NavidromeFormState, formData: 
     if (error instanceof NavidromeError) return { error: error.message, url, username };
     throw error;
   }
-  after(() => fillCoversFromNavidrome(userId, 500));
+  after(() => fillCoversFromNavidrome(userId, 500, Date.now(), { replaceExternal: true }));
   revalidatePath("/connect");
   revalidatePath("/mixes");
   return {};

@@ -1,3 +1,4 @@
+import { canonicalTrackKey, isPrimaryArtistOnly } from "./catalog";
 import { fold, fuzzySort } from "./fuzzy";
 import { rankNavidromeSongs, scoreFinderArtist, scoreFinderSong } from "./navidrome-search";
 import type { AlbumResult, ArtistResult, SongResult } from "./search";
@@ -74,6 +75,16 @@ export type FinderSongItem = {
   track: FinderLibrarySong;
 };
 
+function isLocalCover(cover?: string) {
+  return Boolean(cover?.startsWith("/api/"));
+}
+
+function pickPreferredCover(primary?: string, secondary?: string) {
+  if (isLocalCover(primary)) return primary;
+  if (isLocalCover(secondary)) return secondary;
+  return primary ?? secondary;
+}
+
 export function mergeAndRankFinderSongs(
   query: string,
   songs: readonly SongResult[],
@@ -83,11 +94,46 @@ export function mergeAndRankFinderSongs(
   const candidates: FinderSongItem[] = [];
   const byTrackId = new Map<string, number>();
   const byMeta = new Map<string, number>();
+  const byCanonical = new Map<string, number>();
 
   for (const song of songs) {
+    const metaKey = `${fold(song.artist)}\0${fold(song.title)}`;
+    const canonKey = canonicalTrackKey(song.artist, song.title);
+    const existingIdx =
+      byTrackId.get(song.trackId) ?? byMeta.get(metaKey) ?? (canonKey ? byCanonical.get(canonKey) : undefined);
+    if (existingIdx !== undefined) {
+      const existing = candidates[existingIdx];
+      if (!isPrimaryArtistOnly(existing.artist) && isPrimaryArtistOnly(song.artist)) {
+        const cover = pickPreferredCover(song.cover, existing.cover);
+        candidates[existingIdx] = {
+          key: `song:${song.trackId}`,
+          kind: "Song",
+          title: song.title,
+          artist: song.artist,
+          detail: song.artist,
+          cover,
+          href: `/track/${encodeURIComponent(song.trackId)}`,
+          track: { trackId: song.trackId, title: song.title, artist: song.artist, cover },
+        };
+      } else {
+        const cover = pickPreferredCover(existing.cover, song.cover);
+        if (cover !== existing.cover) {
+          candidates[existingIdx] = {
+            ...existing,
+            cover,
+            track: { ...existing.track, cover },
+          };
+        }
+      }
+      byTrackId.set(song.trackId, existingIdx);
+      byMeta.set(metaKey, existingIdx);
+      if (canonKey) byCanonical.set(canonKey, existingIdx);
+      continue;
+    }
     const idx = candidates.length;
     byTrackId.set(song.trackId, idx);
-    byMeta.set(`${fold(song.artist)}\0${fold(song.title)}`, idx);
+    byMeta.set(metaKey, idx);
+    if (canonKey) byCanonical.set(canonKey, idx);
     candidates.push({
       key: `song:${song.trackId}`,
       kind: "Song",
@@ -102,10 +148,12 @@ export function mergeAndRankFinderSongs(
 
   for (const song of library) {
     const metaKey = `${fold(song.artist)}\0${fold(song.title)}`;
-    const existingIdx = byTrackId.get(song.trackId) ?? byMeta.get(metaKey);
+    const canonKey = canonicalTrackKey(song.artist, song.title);
+    const existingIdx =
+      byTrackId.get(song.trackId) ?? byMeta.get(metaKey) ?? (canonKey ? byCanonical.get(canonKey) : undefined);
     if (existingIdx !== undefined) {
       const existing = candidates[existingIdx];
-      const cover = existing.cover ?? song.cover;
+      const cover = song.cover ?? existing.cover;
       const mergedTrack: FinderLibrarySong = {
         ...existing.track,
         songId: existing.track.songId ?? song.songId,
@@ -122,11 +170,13 @@ export function mergeAndRankFinderSongs(
       };
       byTrackId.set(song.trackId, existingIdx);
       byMeta.set(metaKey, existingIdx);
+      if (canonKey) byCanonical.set(canonKey, existingIdx);
       continue;
     }
     const idx = candidates.length;
     byTrackId.set(song.trackId, idx);
     byMeta.set(metaKey, idx);
+    if (canonKey) byCanonical.set(canonKey, idx);
     candidates.push({
       key: `library:${song.songId ?? song.trackId}`,
       kind: "In your Navidrome",
@@ -148,6 +198,78 @@ export function mergeAndRankFinderSongs(
   );
 
   return rankNavidromeSongs(query, candidates).slice(0, limit);
+}
+
+/** Collapses duplicate featured/multi-artist variants in Search results and prefers Navidrome covers. */
+export function dedupeSearchSongs(
+  songs: readonly SongResult[],
+  library?: readonly FinderLibrarySong[] | null,
+): SongResult[] {
+  const libByTrackId = new Map<string, string>();
+  const libByMeta = new Map<string, string>();
+  const libByCanon = new Map<string, string>();
+  if (library) {
+    for (const item of library) {
+      if (!item.cover) continue;
+      if (!libByTrackId.has(item.trackId)) libByTrackId.set(item.trackId, item.cover);
+      const metaKey = `${fold(item.artist)}\0${fold(item.title)}`;
+      if (!libByMeta.has(metaKey)) libByMeta.set(metaKey, item.cover);
+      const canonKey = canonicalTrackKey(item.artist, item.title);
+      if (canonKey && !libByCanon.has(canonKey)) libByCanon.set(canonKey, item.cover);
+    }
+  }
+
+  const collapsed: SongResult[] = [];
+  const byTrackId = new Map<string, number>();
+  const byMeta = new Map<string, number>();
+  const byCanonical = new Map<string, number>();
+
+  for (const song of songs) {
+    const metaKey = `${fold(song.artist)}\0${fold(song.title)}`;
+    const canonKey = canonicalTrackKey(song.artist, song.title);
+    const existingIdx =
+      byTrackId.get(song.trackId) ?? byMeta.get(metaKey) ?? (canonKey ? byCanonical.get(canonKey) : undefined);
+    if (existingIdx !== undefined) {
+      const existing = collapsed[existingIdx];
+      const plays = existing.plays + song.plays;
+      if (!isPrimaryArtistOnly(existing.artist) && isPrimaryArtistOnly(song.artist)) {
+        collapsed[existingIdx] = {
+          trackId: song.trackId,
+          title: song.title,
+          artist: song.artist,
+          cover: pickPreferredCover(song.cover, existing.cover),
+          plays,
+        };
+      } else {
+        collapsed[existingIdx] = {
+          ...existing,
+          cover: pickPreferredCover(existing.cover, song.cover),
+          plays,
+        };
+      }
+      byTrackId.set(song.trackId, existingIdx);
+      byMeta.set(metaKey, existingIdx);
+      if (canonKey) byCanonical.set(canonKey, existingIdx);
+      continue;
+    }
+    const idx = collapsed.length;
+    byTrackId.set(song.trackId, idx);
+    byMeta.set(metaKey, idx);
+    if (canonKey) byCanonical.set(canonKey, idx);
+    collapsed.push({ ...song });
+  }
+
+  if (libByTrackId.size === 0 && libByMeta.size === 0 && libByCanon.size === 0) {
+    return collapsed;
+  }
+
+  return collapsed.map((song) => {
+    const metaKey = `${fold(song.artist)}\0${fold(song.title)}`;
+    const canonKey = canonicalTrackKey(song.artist, song.title);
+    const navCover =
+      libByTrackId.get(song.trackId) ?? libByMeta.get(metaKey) ?? (canonKey ? libByCanon.get(canonKey) : undefined);
+    return navCover ? { ...song, cover: navCover } : song;
+  });
 }
 
 export const ARTIST_TIE_BONUS = 20;

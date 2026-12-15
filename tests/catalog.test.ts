@@ -45,6 +45,8 @@ describe("songArtist", () => {
     ["Radiohead", "Radiohead"],
     ["Calvin Harris feat. Dua Lipa", "Calvin Harris"],
     ["Daft Punk ft. Pharrell Williams", "Daft Punk"],
+    ["Pendulum, feat. In Flames", "Pendulum"],
+    ["Pendulum ft In Flames", "Pendulum"],
     ["Disclosure (feat. slowthai)", "Disclosure"],
     ["Simon & Garfunkel", "Simon & Garfunkel"],
     ["Earth, Wind & Fire", "Earth, Wind & Fire"],

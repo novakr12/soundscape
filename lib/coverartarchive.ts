@@ -167,7 +167,7 @@ export async function fillCoversFromCoverArtArchive(options: FillOptions = {}): 
     const rows = await sql`
       SELECT t.id, t.title, a.name AS artist, t.mbid
       FROM tracks t JOIN artists a ON a.id = t.artist_id
-      WHERE t.cover IS NULL AND t.deezer_missing
+      WHERE t.cover IS NULL AND t.navidrome_cover IS NULL AND t.deezer_missing
         AND (t.cover_art_checked_at IS NULL OR t.cover_art_checked_at < ${new Date(now - RETRY_AFTER_MS)}) ${listened}
       ORDER BY t.id
       LIMIT ${limit}`;

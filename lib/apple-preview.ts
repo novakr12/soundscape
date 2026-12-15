@@ -182,7 +182,7 @@ export async function fillCoversFromApple(
       FROM tracks t
       JOIN artists a ON a.id = t.artist_id
       LEFT JOIN albums al ON al.id = t.album_id
-      WHERE t.cover IS NULL AND t.deezer_missing
+      WHERE t.cover IS NULL AND t.navidrome_cover IS NULL AND t.deezer_missing
         AND (t.apple_checked_at IS NULL OR t.apple_checked_at < ${new Date(now - RECHECK_MS)}) ${listened}
       ORDER BY t.id
       LIMIT ${limit}`;

@@ -2,7 +2,18 @@
 
 import { useState, useTransition } from "react";
 import { useConfirm } from "@/components/confirm-dialog";
-import { type DuplicatesResult, findDuplicates, removeDuplicates } from "./actions";
+import {
+  type DuplicateSongsResult,
+  type DuplicatesResult,
+  findDuplicateSongsAction,
+  findDuplicates,
+  mergeDuplicateSongsAction,
+  type NavidromeCoversResult,
+  refreshNavidromeCoversAction,
+  removeDuplicates,
+} from "./actions";
+
+const SONG_PREVIEW_LIMIT = 20;
 
 function count(value: number, word: string) {
   return `${value.toLocaleString("en")} ${word}${value === 1 ? "" : "s"}`;
@@ -10,6 +21,8 @@ function count(value: number, word: string) {
 
 export default function Maintenance() {
   const [duplicates, setDuplicates] = useState<DuplicatesResult | null>(null);
+  const [duplicateSongs, setDuplicateSongs] = useState<DuplicateSongsResult | null>(null);
+  const [navidromeCovers, setNavidromeCovers] = useState<NavidromeCoversResult | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [confirm, dialog] = useConfirm();
@@ -23,6 +36,7 @@ export default function Maintenance() {
   }
 
   const totalDuplicates = duplicates?.users?.reduce((sum, user) => sum + user.duplicates, 0) ?? 0;
+  const totalSongDuplicates = duplicateSongs?.duplicates?.length ?? 0;
 
   return (
     <>
@@ -64,6 +78,79 @@ export default function Maintenance() {
               </button>
             )}
           </>
+        )}
+      </div>
+      <div className="stack">
+        <h3>Duplicate songs</h3>
+        <p className="muted">
+          Same song split across featured or multi-artist credits, for example Artist and Artist • Guest.
+        </p>
+        <button
+          type="button"
+          disabled={running !== null}
+          onClick={() => run("find-songs", findDuplicateSongsAction, setDuplicateSongs)}
+        >
+          {running === "find-songs" ? "Looking…" : "Find duplicate songs"}
+        </button>
+        {duplicateSongs?.error && <p className="error">{duplicateSongs.error}</p>}
+        {duplicateSongs?.merged !== undefined && <p>Merged {count(duplicateSongs.merged, "duplicate song")}.</p>}
+        {duplicateSongs?.duplicates && duplicateSongs.merged === undefined && (
+          <>
+            {totalSongDuplicates === 0 ? (
+              <p>No duplicate songs.</p>
+            ) : (
+              <ul>
+                {duplicateSongs.duplicates.slice(0, SONG_PREVIEW_LIMIT).map((item) => (
+                  <li key={item.fromId}>
+                    {item.fromTitle} · {item.fromArtist} ({count(item.fromPlays, "play")}) → {item.intoArtist} (
+                    {count(item.intoPlays, "play")})
+                  </li>
+                ))}
+                {totalSongDuplicates > SONG_PREVIEW_LIMIT && (
+                  <li className="muted">…and {totalSongDuplicates - SONG_PREVIEW_LIMIT} more</li>
+                )}
+              </ul>
+            )}
+            {totalSongDuplicates > 0 && (
+              <button
+                type="button"
+                className="danger-button"
+                disabled={running !== null}
+                onClick={async () => {
+                  const label = `Merge ${count(totalSongDuplicates, "duplicate song")}`;
+                  if (
+                    !(await confirm(`${label}?`, {
+                      message: "Plays, likes, aliases, and covers are combined onto one song.",
+                      confirmLabel: label,
+                    }))
+                  )
+                    return;
+                  run("merge-songs", mergeDuplicateSongsAction, setDuplicateSongs);
+                }}
+              >
+                {running === "merge-songs" ? "Merging…" : `Merge ${count(totalSongDuplicates, "duplicate song")}`}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <div className="stack">
+        <h3>Navidrome covers</h3>
+        <p className="muted">Replace external covers with the album art from connected Navidrome libraries.</p>
+        <button
+          type="button"
+          disabled={running !== null}
+          onClick={() => run("navidrome-covers", refreshNavidromeCoversAction, setNavidromeCovers)}
+        >
+          {running === "navidrome-covers" ? "Refreshing…" : "Refresh covers from Navidrome"}
+        </button>
+        {navidromeCovers?.error && <p className="error">{navidromeCovers.error}</p>}
+        {navidromeCovers?.updated !== undefined && (
+          <p>
+            {navidromeCovers.updated === 0
+              ? "No covers needed updating."
+              : `Updated ${count(navidromeCovers.updated, "cover")} from Navidrome.`}
+          </p>
         )}
       </div>
     </>

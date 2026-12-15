@@ -1,6 +1,6 @@
 import { fillCoversFromApple } from "./apple-preview";
 import { fillArtistPhotos } from "./artist-photos";
-import { COVER_SIZES, FULL_COVER } from "./cover-size";
+import { COVER_SIZES, coverUrl, FULL_COVER } from "./cover-size";
 import { fillCoversFromCoverArtArchive } from "./coverartarchive";
 import { matchMissingTracks, needsDeezer } from "./deezer";
 import { getValue, keys, setValue } from "./kv";
@@ -31,9 +31,7 @@ export const FALLBACK_COVER = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 </g>
 </svg>`;
 
-export function coverUrl(trackId: string) {
-  return `/api/cover/${encodeURIComponent(trackId)}`;
-}
+export { coverUrl };
 
 function parseIpv4(host: string): [number, number, number, number] | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -144,17 +142,35 @@ export function publicCover(
   return null;
 }
 
-export async function fillCoversFromNavidrome(userId: string, limit = 50, now = Date.now()) {
+export async function fillCoversFromNavidrome(
+  userId: string,
+  limit = 50,
+  now = Date.now(),
+  options: { replaceExternal?: boolean } = {},
+) {
   const server = await getNavidrome(userId);
   if (!server) return 0;
 
-  const rows = await sql`
-    SELECT t.id, t.title, a.name AS artist, t.navidrome_cover
-    FROM user_track_plays p JOIN tracks t ON t.id = p.track_id JOIN artists a ON a.id = t.artist_id
-    WHERE p.user_id = ${userId} AND t.cover IS NULL AND t.deezer_missing
-      AND (t.navidrome_checked_at IS NULL OR t.navidrome_checked_at < ${new Date(now - RETRY_AFTER_MS)})
-    ORDER BY t.id
-    LIMIT ${limit}`;
+  const { replaceExternal = false } = options;
+  const rows = replaceExternal
+    ? await sql`
+        SELECT t.id, t.title, a.name AS artist, t.navidrome_cover
+        FROM user_track_plays p JOIN tracks t ON t.id = p.track_id JOIN artists a ON a.id = t.artist_id
+        WHERE p.user_id = ${userId} AND (t.cover IS NULL OR t.cover NOT LIKE '/api/cover/%')
+        ORDER BY t.id
+        LIMIT ${limit}`
+    : await sql`
+        SELECT t.id, t.title, a.name AS artist, t.navidrome_cover
+        FROM user_track_plays p JOIN tracks t ON t.id = p.track_id JOIN artists a ON a.id = t.artist_id
+        WHERE p.user_id = ${userId}
+          AND (t.cover IS NULL OR (t.navidrome_cover IS NOT NULL AND t.cover NOT LIKE '/api/cover/%'))
+          AND (
+            t.navidrome_cover IS NOT NULL
+            OR t.navidrome_checked_at IS NULL
+            OR t.navidrome_checked_at < ${new Date(now - RETRY_AFTER_MS)}
+          )
+        ORDER BY t.id
+        LIMIT ${limit}`;
 
   let found = 0;
   for (const row of rows) {
@@ -180,6 +196,9 @@ export async function fillCoversFromNavidrome(userId: string, limit = 50, now = 
         UPDATE tracks SET cover = ${coverUrl(trackId)}, navidrome_cover = ${song.coverArt}, navidrome_user = ${userId},
                           navidrome_checked_at = NULL
         WHERE id = ${trackId}`;
+      if (knownCover !== song.coverArt) {
+        await sql`DELETE FROM cover_cache WHERE track_id = ANY(${coverCacheKeys(trackId)})`;
+      }
       found++;
     } else {
       await sql`UPDATE tracks SET navidrome_checked_at = ${new Date(now)} WHERE id = ${trackId}`;
@@ -212,6 +231,11 @@ export async function startCoverSearch(userId: string): Promise<CoverProgress> {
 }
 
 export async function findCoversAfterImport(userId: string, progress: CoverProgress) {
+  const navidromeFound = await fillCoversFromNavidrome(userId, 500);
+  if (navidromeFound > 0) {
+    progress.found += navidromeFound;
+    await saveProgress(userId, progress);
+  }
   for (;;) {
     const summary = await matchMissingTracks(50, userId);
     progress.checked = Math.min(progress.total, progress.checked + summary.checked);
@@ -231,7 +255,6 @@ export async function findCoversAfterImport(userId: string, progress: CoverProgr
     await saveProgress(userId, progress);
     if (summary.unreachable || summary.checked === 0) break;
   }
-  progress.found += await fillCoversFromNavidrome(userId, 500);
   for (;;) {
     const summary = await fillArtistPhotos({ userId });
     if (summary.unreachable || summary.checked === 0) break;
@@ -241,10 +264,10 @@ export async function findCoversAfterImport(userId: string, progress: CoverProgr
 }
 
 export async function findMissingCovers(userId: string, newTracks: boolean) {
+  await fillCoversFromNavidrome(userId);
   if (newTracks) await matchMissingTracks(200, userId);
   await fillCoversFromApple({ userId });
   await fillCoversFromCoverArtArchive({ userId });
-  await fillCoversFromNavidrome(userId);
   if (newTracks) await fillArtistPhotos({ userId, limit: 10 });
 }
 

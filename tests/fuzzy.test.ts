@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  dedupeSearchSongs,
   finderAction,
   finderPages,
   findPages,
@@ -105,6 +106,120 @@ describe("mergeAndRankFinderSongs", () => {
     assert.equal(ranked[0]?.kind, "Song");
     assert.equal(ranked[0]?.track.songId, "nav-1");
     assert.equal(ranked[0]?.detail, "Artist · Debut");
+  });
+
+  it("collapses primary and featured/multi-artist variants while keeping remixes separate", () => {
+    const songs = [
+      { trackId: "pendulum-in-flames-self-vs-self", title: "Self vs. Self", artist: "Pendulum • In Flames", plays: 2 },
+      { trackId: "pendulum-self-vs-self", title: "Self vs. Self", artist: "Pendulum", plays: 5 },
+      { trackId: "pendulum-self-vs-self-remix", title: "Self vs. Self (Remix)", artist: "Pendulum", plays: 1 },
+    ];
+    const library = [
+      {
+        trackId: "pendulum-in-flames-self-vs-self",
+        songId: "nav-self",
+        title: "Self vs. Self (feat. In Flames)",
+        artist: "Pendulum • In Flames",
+        album: "Immersion",
+        cover: "/covers/immersion.jpg",
+      },
+    ];
+    const ranked = mergeAndRankFinderSongs("self vs self", songs, library);
+    assert.equal(ranked.length, 2);
+    assert.equal(ranked[0]?.artist, "Pendulum");
+    assert.equal(ranked[0]?.title, "Self vs. Self");
+    assert.equal(ranked[0]?.track.songId, "nav-self");
+    assert.equal(ranked[0]?.detail, "Pendulum · Immersion");
+    assert.equal(ranked[1]?.title, "Self vs. Self (Remix)");
+  });
+
+  it("prefers Navidrome and local covers over stale external covers", () => {
+    const songs = [
+      {
+        trackId: "pendulum-self-vs-self",
+        title: "Self vs. Self",
+        artist: "Pendulum",
+        cover: "https://cdn.example/rock-defiance.jpg",
+        plays: 2,
+      },
+      {
+        trackId: "pendulum-in-flames-self-vs-self",
+        title: "Self vs. Self",
+        artist: "Pendulum • In Flames",
+        cover: "/api/cover/pendulum-in-flames-self-vs-self",
+        plays: 7,
+      },
+    ];
+    const songOnly = mergeAndRankFinderSongs("self vs self", songs, []);
+    assert.equal(songOnly.length, 1);
+    assert.equal(songOnly[0]?.artist, "Pendulum");
+    assert.equal(songOnly[0]?.cover, "/api/cover/pendulum-in-flames-self-vs-self");
+
+    const withNavidrome = mergeAndRankFinderSongs("self vs self", songs, [
+      {
+        trackId: "pendulum-self-vs-self",
+        songId: "nav-self",
+        title: "Self vs. Self",
+        artist: "Pendulum",
+        album: "Immersion",
+        cover: "/api/music/cover/immersion",
+      },
+    ]);
+    assert.equal(withNavidrome.length, 1);
+    assert.equal(withNavidrome[0]?.cover, "/api/music/cover/immersion");
+    assert.equal(withNavidrome[0]?.track.cover, "/api/music/cover/immersion");
+  });
+});
+
+describe("dedupeSearchSongs", () => {
+  it("collapses featured variants, sums plays, keeps remixes separate, and prefers Navidrome covers", () => {
+    const songs = [
+      {
+        trackId: "pendulum-self-vs-self",
+        title: "Self vs. Self",
+        artist: "Pendulum",
+        cover: "https://cdn.example/rock-defiance.jpg",
+        plays: 2,
+      },
+      {
+        trackId: "pendulum-in-flames-self-vs-self",
+        title: "Self vs. Self",
+        artist: "Pendulum • In Flames",
+        cover: "/api/cover/pendulum-in-flames-self-vs-self",
+        plays: 7,
+      },
+      {
+        trackId: "pendulum-self-vs-self-remix",
+        title: "Self vs. Self (Remix)",
+        artist: "Pendulum",
+        cover: "https://cdn.example/remix.jpg",
+        plays: 1,
+      },
+    ];
+    const dedupedWithoutLib = dedupeSearchSongs(songs);
+    assert.equal(dedupedWithoutLib.length, 2);
+    assert.deepEqual(dedupedWithoutLib[0], {
+      trackId: "pendulum-self-vs-self",
+      title: "Self vs. Self",
+      artist: "Pendulum",
+      cover: "/api/cover/pendulum-in-flames-self-vs-self",
+      plays: 9,
+    });
+    assert.equal(dedupedWithoutLib[1]?.title, "Self vs. Self (Remix)");
+
+    const dedupedWithLib = dedupeSearchSongs(songs, [
+      {
+        trackId: "pendulum-self-vs-self",
+        songId: "nav-self",
+        title: "Self vs. Self",
+        artist: "Pendulum",
+        album: "Immersion",
+        cover: "/api/music/cover/immersion",
+      },
+    ]);
+    assert.equal(dedupedWithLib[0]?.cover, "/api/music/cover/immersion");
+    assert.equal(dedupedWithLib[0]?.plays, 9);
+    assert.equal(dedupedWithLib[1]?.cover, "https://cdn.example/remix.jpg");
   });
 });
 

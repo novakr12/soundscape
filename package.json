@@ -1,6 +1,6 @@
 {
   "name": "soundscape",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -21,6 +21,7 @@
     "db:photos": "tsx scripts/photos.ts",
     "db:artist-info": "tsx scripts/artist-info.ts",
     "db:dedupe": "tsx scripts/dedupe.ts",
+    "db:dedupe-tracks": "tsx scripts/dedupe-tracks.ts",
     "import:json": "tsx scripts/import-json.ts",
     "import:listenbrainz": "tsx scripts/import-listenbrainz.ts"
   },

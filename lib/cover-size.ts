@@ -4,6 +4,10 @@ export const COVER_SIZES = [96, 160, 256] as const;
 const OWN_COVERS = ["/api/cover/", "/api/navidrome/cover/", "/api/party/"];
 const DEEZER = /^(https:\/\/[a-z0-9.-]*dzcdn\.net\/images\/(?:cover|artist)\/[0-9a-f]+\/)(\d+)x\2(-[^/]*)$/;
 
+export function coverUrl(trackId: string) {
+  return `/api/cover/${encodeURIComponent(trackId)}`;
+}
+
 export function coverSize(shown: number) {
   return COVER_SIZES.find((size) => size >= shown * 2) ?? FULL_COVER;
 }
