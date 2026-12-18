@@ -143,6 +143,10 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
         new Blob([JSON.stringify({ id: self.id })], { type: "application/json" }),
       );
     };
+    const onMediaEvent = (event: Event) => {
+      if (event.type === "volumechange" && (event.target as HTMLElement | null)?.dataset?.fading === "1") return;
+      reportSoon();
+    };
     const wake = () => {
       reportSoon();
       take();
@@ -155,7 +159,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       source?.close();
       clearInterval(heartbeat);
       clearTimeout(timer);
-      for (const name of MEDIA_EVENTS) document.removeEventListener(name, reportSoon, true);
+      for (const name of MEDIA_EVENTS) document.removeEventListener(name, onMediaEvent, true);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", back);
       window.removeEventListener("soundscape-device-report", wake);
@@ -193,7 +197,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
         if (to === self.id) take();
       });
       heartbeat = setInterval(report, DEVICE_HEARTBEAT_MS);
-      for (const name of MEDIA_EVENTS) document.addEventListener(name, reportSoon, true);
+      for (const name of MEDIA_EVENTS) document.addEventListener(name, onMediaEvent, true);
       window.addEventListener("pagehide", leave);
       window.addEventListener("pageshow", back);
       window.addEventListener("soundscape-device-report", wake);

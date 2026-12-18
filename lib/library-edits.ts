@@ -136,6 +136,7 @@ async function moveArtist(tx: Tx, fromId: string, intoId: string, name: string) 
     await moveTrack(tx, id, newId, intoId);
   }
 
+  await tx`UPDATE new_releases SET artist_id = ${intoId} WHERE artist_id = ${fromId}`;
   await tx`UPDATE artist_aliases SET artist_id = ${intoId} WHERE artist_id = ${fromId}`;
   await tx`
     INSERT INTO artist_aliases (alias, artist_id) VALUES (${fromId}, ${intoId})

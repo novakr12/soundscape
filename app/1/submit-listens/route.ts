@@ -79,7 +79,10 @@ export async function POST(request: Request) {
     artist: String(listen.track_metadata?.artist_name ?? "").trim(),
     title: String(listen.track_metadata?.track_name ?? "").trim(),
     playedAt: listen.listened_at ? new Date(listen.listened_at * 1000) : new Date(),
-    mbid: listen.track_metadata?.additional_info?.recording_mbid,
+    mbid:
+      typeof listen.track_metadata?.additional_info?.recording_mbid === "string"
+        ? listen.track_metadata.additional_info.recording_mbid
+        : undefined,
     durationMs: durationMsOf(listen.track_metadata?.additional_info),
     album: typeof listen.track_metadata?.release_name === "string" ? listen.track_metadata.release_name : undefined,
     trackNumber: trackNumber(listen.track_metadata?.additional_info?.tracknumber),
@@ -90,7 +93,15 @@ export async function POST(request: Request) {
   after(() => relaySubmission(userId, body));
   if (listenType === "single") after(() => scrobbleToLastfm(userId, listens));
 
-  const recent = listens.filter((l) => l.artist && l.title && Date.now() - l.playedAt.getTime() < LIVE_WINDOW_MS);
+  const now = Date.now();
+  const maxFutureMs = 5 * 60 * 1000;
+  const recent = listens
+    .filter((l) => {
+      if (!l.artist || !l.title) return false;
+      const age = now - l.playedAt.getTime();
+      return age < LIVE_WINDOW_MS && age >= -maxFutureMs;
+    })
+    .slice(0, listenType === "single" ? listens.length : 5);
   const recentIds = await resolveTracks(recent);
   for (const [i, listen] of recent.entries()) {
     await publishPlay({

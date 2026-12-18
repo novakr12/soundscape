@@ -503,3 +503,18 @@ export async function partyHostFor(userId: string, partyId: string): Promise<str
     SELECT 1 FROM party_members WHERE party_id = ${partyId} AND user_id = ${userId} AND left_at IS NULL`;
   return member ? party.hostId : null;
 }
+
+export async function partyCoverHostFor(userId: string, partyId: string, coverArt: string): Promise<string | null> {
+  const party = await openParty(partyId);
+  if (!party) return null;
+  if (party.hostId !== userId) {
+    const [member] = await sql`
+      SELECT 1 FROM party_members WHERE party_id = ${partyId} AND user_id = ${userId} AND left_at IS NULL`;
+    if (!member) return null;
+  }
+  if (party.songs.includes(coverArt)) return party.hostId;
+  const devices = await listDevices(party.hostId);
+  const hostDevice = devices.find((device) => device.id === party.deviceId);
+  const expected = `${NAVIDROME_COVER}${coverArt}`;
+  return hostDevice?.state.track?.cover === expected ? party.hostId : null;
+}

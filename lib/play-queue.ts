@@ -94,6 +94,25 @@ export function queueWindow(length: number, chosen: number, longest = LONGEST_QU
   return { from, to: from + longest };
 }
 
+export function trimQueueForStorage<T>(
+  tracks: readonly T[],
+  order: readonly number[],
+  position: number,
+  max = LONGEST_QUEUE,
+) {
+  if (order.length === 0) {
+    return { tracks: [] as T[], order: [] as number[], position: 0 };
+  }
+  const safePosition = Math.max(0, Math.min(position, order.length - 1));
+  if (tracks.length <= max && order.length <= max) {
+    return { tracks: [...tracks], order: [...order], position: safePosition };
+  }
+  const { from, to } = queueWindow(order.length, safePosition, max);
+  const slicedOrder = order.slice(from, to);
+  const compacted = compactTracks(tracks, slicedOrder);
+  return { ...compacted, position: safePosition - from };
+}
+
 export function startingWith(chosen: number, shuffled: number[]) {
   return [chosen, ...shuffled.filter((index) => index !== chosen)];
 }

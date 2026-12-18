@@ -47,7 +47,9 @@ export function usePlayerBridge({
   useEffect(() => {
     window.soundscapePlayer = {
       version: BRIDGE_VERSION,
-      native: nativePort(window) !== null,
+      get native() {
+        return nativePort(window) !== null;
+      },
       state: () => {
         const elsewhere = away.current.device;
         if (elsewhere && wantsRemote(window)) return remoteBridgeState(elsewhere, Date.now() + away.current.offset);

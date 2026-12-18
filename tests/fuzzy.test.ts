@@ -6,12 +6,15 @@ import {
   finderPages,
   findPages,
   mergeAndRankFinderSongs,
+  mergeFinderAlbums,
   mergeFinderArtists,
+  partitionFinderAlbums,
   partitionFinderArtists,
+  rankPromotedFinderEntities,
   withoutRepeats,
 } from "../lib/finder";
 import { fold, fuzzyScore, fuzzySort } from "../lib/fuzzy";
-import { scoreFinderArtist } from "../lib/navidrome-search";
+import { scoreFinderAlbum, scoreFinderArtist } from "../lib/navidrome-search";
 
 describe("fuzzyScore", () => {
   it("matches letters in order, like a fuzzy finder", () => {
@@ -319,6 +322,113 @@ describe("artist ranking and promotion", () => {
     assert.deepEqual(
       warExactPartition.promoted.map((artist) => artist.name),
       ["War"],
+    );
+  });
+});
+
+describe("album ranking and promotion", () => {
+  it("merges played and unplayed Navidrome albums cleanly and prefers local covers", () => {
+    const merged = mergeFinderAlbums(
+      "immersion",
+      [
+        {
+          albumId: "pendulum-immersion",
+          title: "Immersion",
+          artist: "Pendulum",
+          cover: "https://cdn.example/external.jpg",
+          plays: 4,
+        },
+      ],
+      [
+        {
+          albumId: "pendulum-immersion",
+          title: "Immersion",
+          artist: "Pendulum",
+          cover: "/api/navidrome/cover/al-1",
+          plays: 0,
+          href: "/music?album=al-1",
+        },
+        {
+          albumId: "other-immersion-remix",
+          title: "Immersion Remixes",
+          artist: "Pendulum",
+          plays: 0,
+          href: "/music?album=al-2",
+        },
+      ],
+    );
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0]?.title, "Immersion");
+    assert.equal(merged[0]?.plays, 4);
+    assert.equal(merged[0]?.cover, "/api/navidrome/cover/al-1");
+    assert.equal(merged[1]?.title, "Immersion Remixes");
+  });
+
+  it("promotes matching albums ahead of songs while ignoring artist-only queries", () => {
+    const albumSongs = mergeAndRankFinderSongs(
+      "taking tiger mountain",
+      [{ trackId: "eno-1", title: "Taking Tiger Mountain", artist: "Brian Eno", plays: 3 }],
+      [
+        {
+          trackId: "eno-2",
+          songId: "s-2",
+          title: "Burning Airlines Give You So Much More",
+          artist: "Brian Eno",
+          album: "Taking Tiger Mountain (by Strategy)",
+          newSong: true,
+        },
+      ],
+    );
+    const tigerAlbum = {
+      albumId: "brian-eno-taking-tiger-mountain-by-strategy",
+      title: "Taking Tiger Mountain (by Strategy)",
+      artist: "Brian Eno",
+      plays: 1,
+    };
+    const partition = partitionFinderAlbums("taking tiger mountain", [tigerAlbum], albumSongs);
+    assert.deepEqual(
+      partition.promoted.map((album) => album.title),
+      ["Taking Tiger Mountain (by Strategy)"],
+    );
+
+    const exactAlbumSongs = mergeAndRankFinderSongs(
+      "immersion",
+      [{ trackId: "p-1", title: "Immersion", artist: "Pendulum", plays: 5 }],
+      [],
+    );
+    const exactPartition = partitionFinderAlbums(
+      "immersion",
+      [{ albumId: "pendulum-immersion", title: "Immersion", artist: "Pendulum", plays: 0 }],
+      exactAlbumSongs,
+    );
+    assert.deepEqual(
+      exactPartition.promoted.map((album) => album.title),
+      ["Immersion"],
+    );
+
+    // Pure artist query scores 0 for albums whose title doesn't match, keeping Artist first.
+    assert.equal(scoreFinderAlbum("pendulum", { title: "Immersion", artist: "Pendulum" }), 0);
+    const artistOnlySongs = mergeAndRankFinderSongs(
+      "pendulum",
+      [{ trackId: "p-2", title: "Watercolour", artist: "Pendulum", plays: 2 }],
+      [],
+    );
+    const artistOnlyPartition = partitionFinderAlbums(
+      "pendulum",
+      [{ albumId: "pendulum-immersion", title: "Immersion", artist: "Pendulum", plays: 2 }],
+      artistOnlySongs,
+    );
+    assert.deepEqual(artistOnlyPartition.promoted, []);
+
+    // On an equal exact score between an Artist and self-titled Album, Artist still leads.
+    const ranked = rankPromotedFinderEntities(
+      "weezer",
+      [{ artistId: "weezer", name: "Weezer", photo: false, plays: 10, listeners: 2 }],
+      [{ albumId: "weezer-weezer", title: "Weezer", artist: "Weezer", plays: 5 }],
+    );
+    assert.deepEqual(
+      ranked.map((entry) => entry.kind),
+      ["artist", "album"],
     );
   });
 });

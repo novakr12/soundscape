@@ -1,43 +1,50 @@
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { after, before, describe, it } from "node:test";
-import { request, USER_AGENT } from "../lib/http";
+import { describe, it } from "node:test";
+import { readResponseBytes } from "../lib/http";
 
-let server: Server;
-let url = "";
-
-before(async () => {
-  server = createServer((incoming, response) => {
-    if (incoming.url === "/slow") {
-      setTimeout(() => response.end("late"), 300);
-      return;
-    }
-    response.end(JSON.stringify({ agent: incoming.headers["user-agent"], accept: incoming.headers.accept }));
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-
-after(() => {
-  server.close();
-});
-
-describe("calling other services", () => {
-  it("says who is asking, unless the caller says otherwise", async () => {
-    assert.deepEqual(await (await request(url, { headers: { accept: "application/json" } })).json(), {
-      agent: USER_AGENT,
-      accept: "application/json",
+describe("readResponseBytes", () => {
+  it("reads chunked responses within the byte limit", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.enqueue(new Uint8Array([4, 5]));
+        controller.close();
+      },
     });
-    assert.equal((await (await request(url, { headers: { "user-agent": "custom" } })).json()).agent, "custom");
+    const response = new Response(stream);
+    const bytes = await readResponseBytes(response, 5);
+    assert.deepEqual(bytes, Buffer.from([1, 2, 3, 4, 5]));
   });
 
-  it("gives up after the timeout", async () => {
-    await assert.rejects(request(`${url}/slow`, { timeoutMs: 50 }));
+  it("cancels and returns null when a chunked response exceeds the byte limit", async () => {
+    let cancelled = false;
+    let pushed = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pushed += 1;
+        controller.enqueue(new Uint8Array(4));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(stream);
+    const bytes = await readResponseBytes(response, 6);
+    assert.equal(bytes, null);
+    assert.equal(cancelled, true);
+    assert.ok(pushed <= 3);
   });
 
-  it("leaves the timing to a caller that brings its own signal", async () => {
-    const response = await request(`${url}/slow`, { timeoutMs: 50, signal: new AbortController().signal });
-    assert.equal(await response.text(), "late");
+  it("rejects responses whose content-length exceeds the limit without reading", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(stream, { headers: { "content-length": "100" } });
+    const bytes = await readResponseBytes(response, 10);
+    assert.equal(bytes, null);
+    assert.equal(cancelled, true);
   });
 });

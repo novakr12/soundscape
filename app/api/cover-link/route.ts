@@ -82,7 +82,7 @@ async function resolvePublicCover(
     if (hasTrackRow) {
       await sql`
         UPDATE tracks SET cover = ${found.url}
-        WHERE id = ${trackId} AND (cover IS NULL OR starts_with(cover, '/api/cover/'))`;
+        WHERE id = ${trackId} AND cover IS NULL AND navidrome_cover IS NULL`;
     }
     return found;
   }

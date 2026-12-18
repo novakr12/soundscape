@@ -189,6 +189,50 @@ describe("getAllLibrarySongs", () => {
       server.close();
     }
   });
+
+  it("paginates album list fallback when search3 returns no songs", async () => {
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname.includes("/rest/search3")) {
+        return res.end(JSON.stringify({ "subsonic-response": { status: "ok", searchResult3: {} } }));
+      }
+      if (url.pathname.includes("/rest/getAlbumList2")) {
+        const offset = Number(url.searchParams.get("offset") ?? "0");
+        const albums =
+          offset === 0
+            ? [
+                { id: "al:1", name: "A", artist: "Art" },
+                { id: "al:2", name: "B", artist: "Art" },
+              ]
+            : offset === 2
+              ? [{ id: "al:3", name: "C", artist: "Art" }]
+              : [];
+        return res.end(JSON.stringify({ "subsonic-response": { status: "ok", albumList2: { album: albums } } }));
+      }
+      if (url.pathname.includes("/rest/getAlbum")) {
+        const id = url.searchParams.get("id") ?? "al:0";
+        return res.end(
+          JSON.stringify({
+            "subsonic-response": {
+              status: "ok",
+              album: { id, song: [{ id: `tr-${id}`, title: `Song ${id}`, artist: "Art" }] },
+            },
+          }),
+        );
+      }
+      res.end(JSON.stringify({ "subsonic-response": { status: "ok" } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const songs = await getAllLibrarySongs({ url: baseUrl, username: "dj", password: "secret" }, "lib:1", {
+        batchSize: 2,
+      });
+      assert.deepEqual(songs.map((s) => s.id).sort(), ["tr-al:1", "tr-al:2", "tr-al:3"]);
+    } finally {
+      server.close();
+    }
+  });
 });
 
 describe("searchLibraryFinder", () => {
@@ -200,6 +244,7 @@ describe("searchLibraryFinder", () => {
             status: "ok",
             searchResult3: {
               artist: [{ id: "ar:1", name: "Conway the Machine", coverArt: "cv:1" }],
+              album: [{ id: "al:1", name: "God Don't Make Mistakes", artist: "Conway the Machine", coverArt: "cv:2" }],
               song: [
                 { id: "tr:2", title: "Scatter Brain", artist: "Conway the Machine" },
                 { id: "tr:1", title: "Conway Intro", artist: "Conway the Machine" },
@@ -215,9 +260,12 @@ describe("searchLibraryFinder", () => {
       const result = await searchLibraryFinder(
         { url: baseUrl, username: "dj", password: "secret" },
         "conway the machine",
-        { songSize: 12, artistSize: 6 },
+        { songSize: 12, artistSize: 6, albumSize: 6 },
       );
       assert.deepEqual(result.artists, [{ id: "ar:1", name: "Conway the Machine", coverArt: "cv:1" }]);
+      assert.deepEqual(result.albums, [
+        { id: "al:1", name: "God Don't Make Mistakes", artist: "Conway the Machine", coverArt: "cv:2" },
+      ]);
       assert.equal(result.songs.length, 2);
       assert.equal(result.songs[0]?.title, "Conway Intro");
     } finally {

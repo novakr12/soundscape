@@ -1,6 +1,6 @@
-import { canonicalTrackKey, isPrimaryArtistOnly } from "./catalog";
+import { artistIdFor, canonicalTrackKey, isPrimaryArtistOnly, mainArtist } from "./catalog";
 import { fold, fuzzySort } from "./fuzzy";
-import { rankNavidromeSongs, scoreFinderArtist, scoreFinderSong } from "./navidrome-search";
+import { rankNavidromeSongs, scoreFinderAlbum, scoreFinderArtist, scoreFinderSong } from "./navidrome-search";
 import type { AlbumResult, ArtistResult, SongResult } from "./search";
 
 export type FinderLibrarySong = {
@@ -273,6 +273,7 @@ export function dedupeSearchSongs(
 }
 
 export const ARTIST_TIE_BONUS = 20;
+export const ALBUM_TIE_BONUS = 20;
 
 /** Merges played and library artists without duplicates, ranked by query match quality. */
 export function mergeFinderArtists(
@@ -343,6 +344,119 @@ export function partitionFinderArtists(
     }
   }
   return { promoted, rest };
+}
+
+function canonicalAlbumKey(artist: string, title: string): string | null {
+  const artistKey = artistIdFor(mainArtist(artist)) || fold(artist.trim());
+  const titleKey = fold(title.replace(/\s+/g, " ").trim());
+  return artistKey && titleKey ? `${artistKey}\0${titleKey}` : null;
+}
+
+/** Merges played and library albums without duplicates, preferring local/Navidrome covers. */
+export function mergeFinderAlbums(
+  query: string,
+  played: readonly AlbumResult[],
+  library: readonly AlbumResult[],
+  limit = 6,
+): AlbumResult[] {
+  const merged: AlbumResult[] = [];
+  const byId = new Map<string, number>();
+  const byMeta = new Map<string, number>();
+
+  const add = (album: AlbumResult) => {
+    const metaKey = canonicalAlbumKey(album.artist, album.title);
+    const existingIdx = byId.get(album.albumId) ?? (metaKey ? byMeta.get(metaKey) : undefined);
+    if (existingIdx !== undefined) {
+      const existing = merged[existingIdx];
+      const cover = pickPreferredCover(existing.cover, album.cover);
+      merged[existingIdx] = {
+        ...existing,
+        ...(cover ? { cover } : {}),
+        ...(existing.href ? {} : album.href ? { href: album.href } : {}),
+      };
+      byId.set(album.albumId, existingIdx);
+      if (metaKey) byMeta.set(metaKey, existingIdx);
+      return;
+    }
+    const idx = merged.length;
+    byId.set(album.albumId, idx);
+    if (metaKey) byMeta.set(metaKey, idx);
+    merged.push(album);
+  };
+
+  for (const album of played) add(album);
+  for (const album of library) add(album);
+
+  return merged
+    .map((album) => ({ album, score: scoreFinderAlbum(query, album) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        fold(a.album.title).localeCompare(fold(b.album.title)) ||
+        fold(a.album.artist).localeCompare(fold(b.album.artist)) ||
+        a.album.albumId.localeCompare(b.album.albumId),
+    )
+    .slice(0, limit)
+    .map((entry) => entry.album);
+}
+
+/** Splits finder albums into matches promoted ahead of songs and remaining matches. */
+export function partitionFinderAlbums(
+  query: string,
+  albums: readonly AlbumResult[],
+  rankedSongs: readonly FinderSongItem[],
+): { promoted: AlbumResult[]; rest: AlbumResult[] } {
+  const topSongScore = rankedSongs.length > 0 ? scoreFinderSong(query, rankedSongs[0]) : 0;
+  const scored = albums
+    .map((album) => ({ album, score: scoreFinderAlbum(query, album) }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        fold(a.album.title).localeCompare(fold(b.album.title)) ||
+        fold(a.album.artist).localeCompare(fold(b.album.artist)) ||
+        a.album.albumId.localeCompare(b.album.albumId),
+    );
+  const promoted: AlbumResult[] = [];
+  const rest: AlbumResult[] = [];
+  for (const entry of scored) {
+    if (entry.score > 0 && entry.score + ALBUM_TIE_BONUS >= topSongScore) {
+      promoted.push(entry.album);
+    } else {
+      rest.push(entry.album);
+    }
+  }
+  return { promoted, rest };
+}
+
+export type PromotedFinderEntity =
+  | { kind: "artist"; artist: ArtistResult; score: number }
+  | { kind: "album"; album: AlbumResult; score: number };
+
+/** Ranks promoted artists and albums together before songs, breaking ties toward artists. */
+export function rankPromotedFinderEntities(
+  query: string,
+  artists: readonly ArtistResult[],
+  albums: readonly AlbumResult[],
+): PromotedFinderEntity[] {
+  const entities: PromotedFinderEntity[] = [
+    ...artists.map((artist) => ({
+      kind: "artist" as const,
+      artist,
+      score: scoreFinderArtist(query, artist.name),
+    })),
+    ...albums.map((album) => ({
+      kind: "album" as const,
+      album,
+      score: scoreFinderAlbum(query, album),
+    })),
+  ];
+  return entities.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.kind !== b.kind) return a.kind === "artist" ? -1 : 1;
+    const labelA = a.kind === "artist" ? a.artist.name : a.album.title;
+    const labelB = b.kind === "artist" ? b.artist.name : b.album.title;
+    return fold(labelA).localeCompare(fold(labelB));
+  });
 }
 
 const PAGES_SHOWN = 4;

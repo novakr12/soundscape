@@ -356,12 +356,14 @@ export function SeekBar({
   track,
   preview = false,
   active = true,
+  waveformReady = true,
 }: {
   audio: RefObject<HTMLAudioElement | null>;
   known?: number;
   track?: WaveformTrack | null;
   preview?: boolean;
   active?: boolean;
+  waveformReady?: boolean;
 }) {
   const [{ time, rawLength }, setState] = useState({ time: 0, rawLength: 0 });
 
@@ -389,6 +391,7 @@ export function SeekBar({
       label="Seek"
       track={track ? { trackId: track.trackId, songId: track.songId, preview } : null}
       active={active}
+      waveformReady={waveformReady}
       onSeek={(value) => {
         if (audio.current) audio.current.currentTime = value;
       }}

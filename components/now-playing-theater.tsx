@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { BRIDGE_EVENTS, nativePort, registerOverlayCloser } from "@/lib/app-bridge";
-import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import { sampleCoverColor } from "@/lib/cover-color";
+import { albumPage, artistPage } from "@/lib/player-tracks";
 import CoverPicture from "./cover-picture";
 import MarqueeText from "./marquee-text";
 import { SongLink } from "./music-links";
@@ -173,19 +173,8 @@ export default function NowPlayingTheater({
     }
   }
 
-  const fallbackArtistId = artistIdFor(track.artist);
-  const artistHref =
-    track.artistHref ??
-    (fallbackArtistId
-      ? `/artist/${encodeURIComponent(fallbackArtistId)}?name=${encodeURIComponent(track.artist)}`
-      : `/music?q=${encodeURIComponent(track.artist)}`);
-  const fallbackAlbumId = track.album ? albumIdFor(track.artist, track.album) : null;
-  const albumHref = track.album
-    ? (track.albumHref ??
-      (fallbackAlbumId
-        ? `/album/${encodeURIComponent(fallbackAlbumId)}?artist=${encodeURIComponent(track.artist)}&title=${encodeURIComponent(track.album)}`
-        : `/music?q=${encodeURIComponent(track.album)}`))
-    : undefined;
+  const artistHref = artistPage(track);
+  const albumHref = albumPage(track) ?? undefined;
   const activeTint = track.cover && tint.src === track.cover ? tint.color : null;
 
   const lyricsBody = useMemo(() => {

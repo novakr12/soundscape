@@ -11,7 +11,9 @@ import {
   findPages,
   mergeAndRankFinderSongs,
   NO_RESULTS,
+  partitionFinderAlbums,
   partitionFinderArtists,
+  rankPromotedFinderEntities,
 } from "@/lib/finder";
 import { MIN_QUERY_LENGTH } from "@/lib/search-limits";
 import Cover from "./cover";
@@ -147,6 +149,8 @@ export default function Finder({ username, admin }: { username: string | null; a
       fresh.artists,
       rankedSongs,
     );
+    const { promoted: promotedAlbums, rest: otherAlbums } = partitionFinderAlbums(wanted, fresh.albums, rankedSongs);
+    const promotedEntities = rankPromotedFinderEntities(wanted, promotedArtists, promotedAlbums);
     const toArtistItem = (artist: FinderResults["artists"][number]): Item => ({
       key: `artist:${artist.artistId}`,
       kind: "Artist",
@@ -158,8 +162,18 @@ export default function Finder({ username, admin }: { username: string | null; a
           ? `/artist/${encodeURIComponent(artist.artistId)}`
           : `/artist/${encodeURIComponent(artist.artistId)}?name=${encodeURIComponent(artist.name)}`,
     });
+    const toAlbumItem = (album: FinderResults["albums"][number]): Item => ({
+      key: `album:${album.albumId}`,
+      kind: "Album",
+      title: album.title,
+      detail: album.artist,
+      cover: album.cover,
+      href: album.href ?? `/album/${encodeURIComponent(album.albumId)}`,
+    });
     const music: Item[] = [
-      ...promotedArtists.map(toArtistItem),
+      ...promotedEntities.map((entity) =>
+        entity.kind === "artist" ? toArtistItem(entity.artist) : toAlbumItem(entity.album),
+      ),
       ...rankedSongs.map((song) => ({
         key: song.key,
         kind: song.kind,
@@ -170,14 +184,7 @@ export default function Finder({ username, admin }: { username: string | null; a
         track: song.track,
       })),
       ...otherArtists.map(toArtistItem),
-      ...fresh.albums.map((album) => ({
-        key: `album:${album.albumId}`,
-        kind: "Album",
-        title: album.title,
-        detail: album.artist,
-        cover: album.cover,
-        href: `/album/${encodeURIComponent(album.albumId)}`,
-      })),
+      ...otherAlbums.map(toAlbumItem),
     ];
     const pagesFirst =
       wanted.length > 0 && matchingPages.some((page) => page.label.toLowerCase().startsWith(wanted.toLowerCase()));

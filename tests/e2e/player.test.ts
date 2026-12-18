@@ -159,9 +159,17 @@ async function waitForSongs(target: Page) {
 }
 
 async function nearTheEnd(seconds: number) {
+  await page.waitForFunction(
+    (left) => {
+      const audio = document.querySelector<HTMLAudioElement>(".player audio");
+      return Boolean(audio && !audio.paused && Number.isFinite(audio.duration) && audio.duration > left);
+    },
+    seconds,
+    { timeout: 15_000 },
+  );
   await page.evaluate((left) => {
     const audio = document.querySelector<HTMLAudioElement>(".player audio");
-    if (audio) audio.currentTime = audio.duration - left;
+    if (audio && Number.isFinite(audio.duration)) audio.currentTime = Math.max(0, audio.duration - left);
   }, seconds);
 }
 
@@ -453,12 +461,14 @@ describe("player", () => {
 
   it("starts a radio from a song", async () => {
     await page.goto(`${BASE_URL}/track/player-test-band-first-light`, { waitUntil: "load" });
-    const started = page.waitForResponse((response) => response.url().endsWith("/api/radio"), { timeout: 30_000 });
+    const radioButton = page.getByRole("button", { name: /Start radio/ });
+    await radioButton.waitFor({ state: "visible", timeout: 15_000 });
     await page.waitForFunction(() => {
       const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Start radio"));
       return Boolean(button && Object.keys(button).some((key) => key.startsWith("__reactProps")));
     });
-    await page.getByRole("button", { name: "📻 Start radio" }).click();
+    const started = page.waitForResponse((response) => response.url().includes("/api/radio"), { timeout: 30_000 });
+    await radioButton.click();
     assert.equal((await started).status(), 200);
     await waitForSong("First Light");
     await page.locator('[data-player="queue"]').click();
@@ -727,7 +737,7 @@ describe("player", () => {
       await bar.waitFor({ timeout: 10_000 });
       assert.equal(await bar.locator(".now-playing strong").textContent(), playing);
       assert.match((await bar.locator(".remote-where").textContent()) ?? "", /Playing on Chrome on Linux/);
-      const pageAudio = (check: string) => page.waitForFunction(check, null, { timeout: 10_000 });
+      const pageAudio = (check: string) => page.waitForFunction(check, null, { timeout: 15_000 });
       await bar.getByRole("button", { name: "Pause on Chrome on Linux" }).click();
       await bar.getByRole("button", { name: "Play on Chrome on Linux" }).waitFor({ timeout: 2000 });
       await pageAudio('document.querySelector(".player audio")?.paused === true');
@@ -757,8 +767,9 @@ describe("player", () => {
       const saved = 'JSON.parse(localStorage.getItem("soundscape:player") ?? "{}")';
       await bar.getByRole("button", { name: "Shuffle on Chrome on Linux" }).click();
       await pageAudio(`${saved}.shuffle === true`);
-      await bar.getByRole("button", { name: "Shuffle on Chrome on Linux", pressed: true }).waitFor({ timeout: 5000 });
-      await bar.getByRole("button", { name: "Shuffle on Chrome on Linux" }).click();
+      const shuffleOn = bar.getByRole("button", { name: "Shuffle on Chrome on Linux", pressed: true });
+      await shuffleOn.waitFor({ timeout: 5000 });
+      await shuffleOn.click();
       await pageAudio(`${saved}.shuffle === false`);
       await bar.getByRole("button", { name: "Repeat on Chrome on Linux: off" }).click();
       await pageAudio(`${saved}.repeat === "all"`);

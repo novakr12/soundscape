@@ -1,6 +1,6 @@
 {
   "name": "soundscape",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
@@ -12,6 +12,7 @@
     "format": "biome check --write .",
     "test": "node --import tsx --test --test-reporter=spec tests/*.test.ts",
     "test:api": "tsx scripts/run-api-tests.ts",
+    "test:api:docker": "bash scripts/test-api-docker.sh",
     "test:e2e": "node --import tsx --test --test-reporter=spec --test-concurrency=1 tests/e2e/*.test.ts",
     "db:init": "tsx scripts/init-postgres.ts",
     "db:deezer": "tsx scripts/deezer.ts",

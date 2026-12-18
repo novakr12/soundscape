@@ -22,7 +22,7 @@ export async function requireUserId(): Promise<string> {
 
 export async function logIn(userId: string) {
   const token = await startSession(userId);
-  const secure = (await headers()).get("x-forwarded-proto") === "https";
+  const secure = (await headers()).get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase() === "https";
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: COOKIE_MAX_AGE });
 }
 

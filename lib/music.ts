@@ -1,6 +1,6 @@
 import { cleanAlbum, linkAlbums } from "./albums";
 import { resolveTracks } from "./aliases";
-import { artistIdFor, mainArtist, slug, songArtist, songTitle } from "./catalog";
+import { albumIdFor, artistIdFor, mainArtist, slug, songArtist, songTitle } from "./catalog";
 import { coverCacheKeys, coverUrl } from "./covers";
 import { saveTracks } from "./imports";
 import { getNavidrome } from "./navidrome";
@@ -14,7 +14,7 @@ import {
 } from "./navidrome-library";
 import type { PlayerTrack } from "./player-tracks";
 import { sql } from "./postgres";
-import type { ArtistResult } from "./search";
+import type { AlbumResult, ArtistResult } from "./search";
 
 export type MusicSong = PlayerTrack & {
   album?: string;
@@ -106,12 +106,29 @@ function titleKey(title: string) {
 }
 
 export function matchAlbumSongs<T extends { title: string }>(tracks: T[], songs: NavidromeSong[]) {
-  const left = [...songs];
+  const byTitle = new Map<string, number[]>();
+  const cursors = new Map<string, number>();
+  const used = new Uint8Array(songs.length);
+  for (let i = 0; i < songs.length; i++) {
+    const key = titleKey(songs[i].title);
+    const list = byTitle.get(key);
+    if (list) list.push(i);
+    else byTitle.set(key, [i]);
+  }
   const matched = tracks.map((track) => {
-    const at = left.findIndex((song) => titleKey(song.title) === titleKey(track.title));
-    return at >= 0 ? left.splice(at, 1)[0] : undefined;
+    const key = titleKey(track.title);
+    const list = byTitle.get(key);
+    if (!list) return undefined;
+    let cursor = cursors.get(key) ?? 0;
+    while (cursor < list.length && used[list[cursor]]) cursor++;
+    cursors.set(key, cursor + 1);
+    if (cursor >= list.length) return undefined;
+    const idx = list[cursor];
+    used[idx] = 1;
+    return songs[idx];
   });
-  return { matched, extra: left };
+  const extra = songs.filter((_, i) => used[i] === 0);
+  return { matched, extra };
 }
 
 export async function navidromeSongsFor(userId: string, query: string, size: number) {
@@ -124,11 +141,17 @@ export async function navidromeSongsFor(userId: string, query: string, size: num
   }
 }
 
-export async function navidromeFinderFor(userId: string, query: string, songSize: number, artistSize = 6) {
+export async function navidromeFinderFor(
+  userId: string,
+  query: string,
+  songSize: number,
+  artistSize = 6,
+  albumSize = 6,
+) {
   const server = await getNavidrome(userId);
   if (!server) return null;
   try {
-    const found = await searchLibraryFinder(server, query, { songSize, artistSize });
+    const found = await searchLibraryFinder(server, query, { songSize, artistSize, albumSize });
     const mappedSongs = await toMusicSongs(found.songs);
     const seenArtists = new Set<string>();
     const mappedArtists: ArtistResult[] = [];
@@ -146,7 +169,23 @@ export async function navidromeFinderFor(userId: string, query: string, songSize
         listeners: 0,
       });
     }
-    return { songs: mappedSongs, artists: mappedArtists };
+    const seenAlbums = new Set<string>();
+    const mappedAlbums: AlbumResult[] = [];
+    for (const album of found.albums) {
+      const albumId = albumIdFor(album.artist, album.name) ?? album.id;
+      if (!albumId || seenAlbums.has(albumId)) continue;
+      seenAlbums.add(albumId);
+      const cover = navidromeCover(album.coverArt);
+      mappedAlbums.push({
+        albumId,
+        title: album.name,
+        artist: album.artist,
+        ...(cover ? { cover } : {}),
+        plays: 0,
+        href: `/music?album=${encodeURIComponent(album.id)}`,
+      });
+    }
+    return { songs: mappedSongs, artists: mappedArtists, albums: mappedAlbums };
   } catch {
     return null;
   }

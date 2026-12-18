@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { artistIdFor, artistParts, fold, isSongId, mainArtist, slug, songTitle } from "./catalog";
-import { limitedAudioStream, request } from "./http";
+import { limitedAudioStream, readResponseBytes, request } from "./http";
 import { isPictureType, isPlayableType, withMediaSafety } from "./media-safety";
 import { sql } from "./postgres";
 import { decrypt, encrypt, serverUrl } from "./servers";
@@ -518,9 +518,9 @@ async function askForCover(server: Navidrome, coverArtId: string, size: number):
     await response.body?.cancel().catch(() => {});
     return null;
   }
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > MAX_COVER_BYTES) return null;
-  return { type, data: Buffer.from(bytes) };
+  const bytes = await readResponseBytes(response, MAX_COVER_BYTES);
+  if (!bytes) return null;
+  return { type, data: bytes };
 }
 
 export function fetchCoverArt(server: Navidrome, coverArtId: string, size = 300): Promise<CoverImage | null> {
@@ -549,17 +549,32 @@ export function fetchCoverArt(server: Navidrome, coverArtId: string, size = 300)
   return work;
 }
 
-export async function findAllInLibrary(server: Navidrome, songs: LibrarySong[], concurrency = 5) {
-  const found = new Map<string, string>();
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
   let next = 0;
+  const limit = Math.max(1, Math.min(Math.floor(concurrency) || 1, items.length));
   async function worker() {
-    while (next < songs.length) {
-      const song = songs[next++];
-      const id = await findInLibrary(server, song);
-      if (id) found.set(song.trackId, id);
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrency, songs.length) }, worker));
+  await Promise.all(Array.from({ length: limit }, worker));
+  return results;
+}
+
+export async function findAllInLibrary(server: Navidrome, songs: LibrarySong[], concurrency = 5) {
+  const found = new Map<string, string>();
+  const ids = await mapWithConcurrency(songs, concurrency, (song) => findInLibrary(server, song));
+  songs.forEach((song, index) => {
+    const id = ids[index];
+    if (id) found.set(song.trackId, id);
+  });
   return found;
 }
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArtistLink, SongLink } from "./music-links";
+import { useLiveRefresh } from "./use-live-refresh";
 
 type LivePlay = {
   userId: string | null;
@@ -14,54 +14,22 @@ type LivePlay = {
 
 type Status = "connecting" | "live" | "reconnecting";
 
+const LIVE_EVENTS = ["listening"] as const;
+
 export default function LiveUpdates({ fallbackSeconds = 30 }: { fallbackSeconds?: number }) {
-  const router = useRouter();
   const [status, setStatus] = useState<Status>("connecting");
   const [latest, setLatest] = useState<LivePlay | null>(null);
 
-  useEffect(() => {
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    let missed = false;
-    const refreshSoon = () => {
-      if (document.hidden) {
-        missed = true;
-        return;
-      }
-      missed = false;
-      if (pending) return;
-      pending = setTimeout(() => {
-        pending = undefined;
-        router.refresh();
-      }, 300);
-    };
-
-    const source = new EventSource("/api/live");
-    source.onopen = () => setStatus("live");
-    source.onerror = () => setStatus("reconnecting");
-    source.onmessage = (event) => {
+  useLiveRefresh("/api/live", {
+    fallbackSeconds,
+    events: LIVE_EVENTS,
+    onOpen: () => setStatus("live"),
+    onError: () => setStatus("reconnecting"),
+    onMessage: (event) => {
       setLatest({ ...JSON.parse(event.data), receivedAt: Date.now() });
-      refreshSoon();
-    };
-    source.addEventListener("listening", refreshSoon);
-
-    const onVisibility = () => {
-      if (!document.hidden && (missed || source.readyState !== EventSource.OPEN)) {
-        refreshSoon();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-
-    const fallback = setInterval(() => {
-      if (!document.hidden && source.readyState !== EventSource.OPEN) router.refresh();
-    }, fallbackSeconds * 1000);
-
-    return () => {
-      source.close();
-      clearInterval(fallback);
-      clearTimeout(pending);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [router, fallbackSeconds]);
+      return true;
+    },
+  });
 
   return (
     <p className="muted live">

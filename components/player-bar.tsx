@@ -11,8 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import type { Repeat } from "@/lib/play-queue";
+import { albumPage, artistPage } from "@/lib/player-tracks";
 import {
   autoScrollStep,
   DRAG_THRESHOLD_PX,
@@ -33,7 +33,7 @@ import { PlayerVisualizer, PlayPauseButton, SeekBar, TransportButtons } from "./
 import SleepTimer, { type Sleep } from "./sleep-timer";
 import { useBarEntrance } from "./use-bar-entrance";
 import VisibleList from "./visible-list";
-import VolumeControl from "./volume-control";
+import { VolumeBar, type VolumeControlState } from "./volume-control";
 
 type QueuePanelProps = {
   queue: PlayerTrack[];
@@ -526,6 +526,7 @@ type PlayerBarProps = {
   position: number;
   length: number;
   full: boolean;
+  waveformReady: boolean;
   error: string | null;
   shuffle: boolean;
   repeat: Repeat;
@@ -535,8 +536,7 @@ type PlayerBarProps = {
   showTheater: boolean;
   onLyrics: () => void;
   onTheater: () => void;
-  audio: RefObject<HTMLAudioElement | null>;
-  level: number;
+  volumeControl: VolumeControlState;
   sleep: Sleep;
   onSleep: (sleep: Sleep) => void;
   live: RefObject<HTMLAudioElement | null>;
@@ -558,6 +558,7 @@ export function PlayerBar({
   position,
   length,
   full,
+  waveformReady,
   error,
   shuffle,
   repeat,
@@ -567,8 +568,7 @@ export function PlayerBar({
   showTheater,
   onLyrics,
   onTheater,
-  audio,
-  level,
+  volumeControl,
   sleep,
   onSleep,
   live,
@@ -584,20 +584,8 @@ export function PlayerBar({
   canLove,
 }: PlayerBarProps) {
   const entrance = useBarEntrance(Boolean(current) && !away);
-  const fallbackArtistId = current ? artistIdFor(current.artist) : "";
-  const artistHref = current
-    ? (current.artistHref ??
-      (fallbackArtistId
-        ? `/artist/${encodeURIComponent(fallbackArtistId)}?name=${encodeURIComponent(current.artist)}`
-        : `/music?q=${encodeURIComponent(current.artist)}`))
-    : "";
-  const fallbackAlbumId = current?.album ? albumIdFor(current.artist, current.album) : null;
-  const albumHref = current?.album
-    ? (current.albumHref ??
-      (fallbackAlbumId
-        ? `/album/${encodeURIComponent(fallbackAlbumId)}?artist=${encodeURIComponent(current.artist)}&title=${encodeURIComponent(current.album)}`
-        : `/music?q=${encodeURIComponent(current.album)}`))
-    : undefined;
+  const artistHref = current ? artistPage(current) : "";
+  const albumHref = current ? (albumPage(current) ?? undefined) : undefined;
   const visible = Boolean(current) && !away;
   return (
     <div className={`player${entrance}`} hidden={!visible}>
@@ -671,7 +659,14 @@ export function PlayerBar({
           nextDisabled={!hasNext}
           play={<PlayPauseButton audio={live} />}
         />
-        <SeekBar audio={live} known={current?.duration} track={current} preview={!full} active={visible} />
+        <SeekBar
+          audio={live}
+          known={current?.duration}
+          track={current}
+          preview={!full}
+          waveformReady={waveformReady}
+          active={visible}
+        />
       </div>
       <div className="player-side">
         <button
@@ -723,7 +718,15 @@ export function PlayerBar({
           <DevicesIcon size={18} />
         </button>
         <SleepTimer sleep={sleep} onChoose={onSleep} />
-        <VolumeControl audio={audio} level={level} />
+        <VolumeBar
+          value={volumeControl.value}
+          onChange={volumeControl.onChange}
+          onToggleMute={volumeControl.onToggleMute}
+          sliderLabel="Volume"
+          muteLabel="Mute"
+          unmuteLabel="Unmute"
+          peekKey={volumeControl.peekKey}
+        />
       </div>
       <div className="player-audio" ref={holder} />
     </div>

@@ -21,6 +21,7 @@ import {
   songLength,
   startingWith,
   trimPlayed,
+  trimQueueForStorage,
   unshuffle,
 } from "../lib/play-queue";
 
@@ -92,6 +93,31 @@ describe("play queue", () => {
     assert.deepEqual(trimmed.dropped, ["t0", "t1", "t2", "t3", "t4"]);
     assert.deepEqual(trimmed.tracks, ["t5", "t6", "t7", "t8", "t9", "t10", "t11"]);
     assert.deepEqual(trimmed.order, [0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it("keeps the current song at its right position when trimming a long queue for storage", () => {
+    const short = trimQueueForStorage(["a", "b", "c"], [2, 0, 1], 1, 5);
+    assert.deepEqual(short, { tracks: ["a", "b", "c"], order: [2, 0, 1], position: 1 });
+
+    const longTracks = Array.from({ length: 10 }, (_, i) => `t${i}`);
+    const shuffled = [9, 4, 7, 1, 6, 0, 8, 2, 5, 3];
+    const trimmed = trimQueueForStorage(longTracks, shuffled, 6, 4);
+    assert.equal(trimmed.order.length, 4);
+    assert.equal(trimmed.tracks.length, 4);
+    assert.equal(trimmed.position, 0);
+    assert.equal(trimmed.tracks[trimmed.order[trimmed.position]], longTracks[shuffled[6]]);
+    assert.deepEqual(
+      trimmed.order.map((index) => trimmed.tracks[index]),
+      ["t8", "t2", "t5", "t3"],
+    );
+
+    const endTrimmed = trimQueueForStorage(longTracks, shuffled, 9, 4);
+    assert.equal(endTrimmed.position, 3);
+    assert.equal(endTrimmed.tracks[endTrimmed.order[endTrimmed.position]], longTracks[shuffled[9]]);
+    assert.deepEqual(
+      endTrimmed.order.map((index) => endTrimmed.tracks[index]),
+      ["t8", "t2", "t5", "t3"],
+    );
   });
 
   it("only trusts a saved queue that makes sense", () => {

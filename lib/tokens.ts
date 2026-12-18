@@ -2,8 +2,20 @@ import { createHash, randomUUID } from "node:crypto";
 import { sql } from "./postgres";
 
 export const MAX_TOKENS = 20;
+export const TOKEN_TOUCH_AFTER_MS = 60 * 60 * 1000;
 const MAX_NAME = 60;
 const MAX_AGENT = 200;
+
+export function shouldTouchToken(
+  lastUsedAt: Date | null | undefined,
+  lastUsedBy: string | null | undefined,
+  agent: string | null,
+  now = Date.now(),
+): boolean {
+  if (!lastUsedAt) return true;
+  if (now - lastUsedAt.getTime() > TOKEN_TOUCH_AFTER_MS) return true;
+  return (lastUsedBy ?? null) !== agent;
+}
 
 export class TokenError extends Error {}
 
@@ -57,12 +69,26 @@ export async function revokeAuthorization(header: string | null): Promise<boolea
   return rows.length > 0;
 }
 
-export async function userForAuthorization(header: string | null, userAgent?: string | null): Promise<string | null> {
+export async function userForAuthorization(
+  header: string | null,
+  userAgent?: string | null,
+  now = Date.now(),
+): Promise<string | null> {
   const match = header?.match(/^token\s+(\S+)$/i);
   if (!match) return null;
-  const [row] = await sql`
-    UPDATE api_tokens SET last_used_at = now(), last_used_by = ${userAgent?.trim().slice(0, MAX_AGENT) || null}
-    WHERE token = ${hash(match[1])}
-    RETURNING user_id`;
-  return row?.user_id ?? null;
+  const hashed = hash(match[1]);
+  const agent = userAgent?.trim().slice(0, MAX_AGENT) || null;
+  const [row] = await sql`SELECT user_id, last_used_at, last_used_by FROM api_tokens WHERE token = ${hashed}`;
+  if (!row) return null;
+  if (
+    shouldTouchToken(
+      row.last_used_at as Date | null | undefined,
+      row.last_used_by as string | null | undefined,
+      agent,
+      now,
+    )
+  ) {
+    await sql`UPDATE api_tokens SET last_used_at = ${new Date(now)}, last_used_by = ${agent} WHERE token = ${hashed}`;
+  }
+  return row.user_id as string;
 }

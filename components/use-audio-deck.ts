@@ -34,6 +34,7 @@ export type AudioDeckCallbacks = {
   onFinishEarly: (id: number) => void;
   onClearSleep: () => void;
   onHandOver: (track: PlayerTrack, index: number) => void;
+  onFadeChange?: () => void;
 };
 
 export function useAudioDeck({
@@ -68,7 +69,7 @@ export function useAudioDeck({
   const early = useRef<number | null>(null);
   const [active, setActive] = useState<HTMLAudioElement | null>(null);
   const activeAudio = useMemo(() => ({ current: active }), [active]);
-  const [fadeIn, setFadeIn] = useState(1);
+  const fadeInRef = useRef(1);
   const fading = useRef(false);
   const crossfadeTimer = useRef<{ timer: ReturnType<typeof setInterval>; old: HTMLAudioElement } | null>(null);
   const sleepFadeTimer = useRef<{
@@ -169,13 +170,20 @@ export function useAudioDeck({
     }
   }
 
+  function applyFadeIn(value: number) {
+    fadeInRef.current = value;
+    callbacksRef.current.onFadeChange?.();
+  }
+
   function stopCrossfade() {
     const activeFade = crossfadeTimer.current;
     if (!activeFade) return;
     clearInterval(activeFade.timer);
     crossfadeTimer.current = null;
     fading.current = false;
-    setFadeIn(1);
+    delete activeFade.old.dataset.fading;
+    if (audioRef.current) delete audioRef.current.dataset.fading;
+    applyFadeIn(1);
     if (activeFade.old === standbyRef.current) {
       activeFade.old.remove();
       unloadAudio(activeFade.old);
@@ -187,6 +195,7 @@ export function useAudioDeck({
     if (!activeSleep) return;
     clearInterval(activeSleep.timer);
     sleepFadeTimer.current = null;
+    delete activeSleep.audio.dataset.fading;
     if (restore) activeSleep.audio.volume = activeSleep.from;
   }
 
@@ -195,22 +204,28 @@ export function useAudioDeck({
     const from = old.volume;
     const began = performance.now();
     fading.current = true;
-    setFadeIn(0);
+    old.dataset.fading = "1";
+    if (audioRef.current) audioRef.current.dataset.fading = "1";
+    applyFadeIn(0);
     const timer = setInterval(() => {
       if (old !== standbyRef.current) {
         clearInterval(timer);
         if (crossfadeTimer.current?.timer === timer) crossfadeTimer.current = null;
         fading.current = false;
-        setFadeIn(1);
+        delete old.dataset.fading;
+        if (audioRef.current) delete audioRef.current.dataset.fading;
+        applyFadeIn(1);
         return;
       }
       const done = Math.min(1, (performance.now() - began) / (seconds * 1000));
       old.volume = from * (1 - done);
-      setFadeIn(done);
+      applyFadeIn(done);
       if (done < 1) return;
       clearInterval(timer);
       if (crossfadeTimer.current?.timer === timer) crossfadeTimer.current = null;
       fading.current = false;
+      delete old.dataset.fading;
+      if (audioRef.current) delete audioRef.current.dataset.fading;
       old.remove();
       unloadAudio(old);
     }, FADE_TICK_MS);
@@ -299,11 +314,13 @@ export function useAudioDeck({
     if (!audio || audio.paused) return;
     const from = audio.volume;
     let step = 0;
+    audio.dataset.fading = "1";
     const timer = setInterval(() => {
       step++;
       if (audio !== audioRef.current || audio.paused || step >= FADE_STEPS) {
         clearInterval(timer);
         if (sleepFadeTimer.current?.timer === timer) sleepFadeTimer.current = null;
+        delete audio.dataset.fading;
         audio.pause();
         audio.volume = from;
         return;
@@ -360,7 +377,7 @@ export function useAudioDeck({
     prepared,
     active,
     activeAudio,
-    fadeIn,
+    fadeInRef,
     audioElement,
     lengthOf,
     prepareNext,

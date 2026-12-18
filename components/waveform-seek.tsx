@@ -28,6 +28,7 @@ export function SeekControl({
   onSeek,
   track,
   active = true,
+  waveformReady = true,
 }: {
   at: number;
   length: number;
@@ -35,6 +36,7 @@ export function SeekControl({
   onSeek: (seconds: number) => void;
   track?: WaveformTrack | null;
   active?: boolean;
+  waveformReady?: boolean;
 }) {
   const [options, setOptions] = useState<PlayerOptions>(DEFAULT_OPTIONS);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -44,7 +46,7 @@ export function SeekControl({
   useEffect(() => watchOptions(setOptions), []);
 
   const wantWaveform = options.waveform && Boolean(track);
-  const waveform = useWaveform(track, wantWaveform && active);
+  const waveform = useWaveform(track, wantWaveform && active && waveformReady);
   const showWaveform = wantWaveform && waveform.status !== "unavailable";
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect } from "react";
-import { LONGEST_QUEUE, type Repeat, restoreQueue } from "@/lib/play-queue";
+import { type Repeat, restoreQueue, trimQueueForStorage } from "@/lib/play-queue";
 import type { PlayerTrack } from "@/lib/player-tracks";
 
 const SETTINGS_KEY = "soundscape:player";
@@ -58,12 +58,8 @@ export function useSavedQueue(
   useEffect(() => {
     if (order.length === 0) return;
     try {
-      const keep = tracks.slice(0, LONGEST_QUEUE);
-      const kept = order.filter((index) => index < keep.length);
-      localStorage.setItem(
-        QUEUE_KEY,
-        JSON.stringify({ tracks: keep, order: kept, position: Math.min(position, kept.length - 1), time: 0 }),
-      );
+      const saved = trimQueueForStorage(tracks, order, position);
+      localStorage.setItem(QUEUE_KEY, JSON.stringify({ ...saved, time: 0 }));
     } catch {}
   }, [tracks, order, position]);
 

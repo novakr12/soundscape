@@ -7,8 +7,11 @@ import { currentUserId } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 function sameState(expected: string | undefined, given: string | null) {
-  if (!expected || !given || expected.length !== given.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(given));
+  if (!expected || !given) return false;
+  const expectedBytes = Buffer.from(expected);
+  const givenBytes = Buffer.from(given);
+  if (expectedBytes.length !== givenBytes.length) return false;
+  return timingSafeEqual(expectedBytes, givenBytes);
 }
 
 export async function GET(request: NextRequest) {

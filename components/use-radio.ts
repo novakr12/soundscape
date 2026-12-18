@@ -45,6 +45,8 @@ export function useRadio({
   const radioNow = useRef<RadioSeed | null>(null);
   const radioHistoryRef = useRef<Array<{ trackId: string; songId?: string }>>([]);
   const radioRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refillGen = useRef(0);
+  const refillRef = useRef<(seed: RadioSeed) => void>(() => {});
   radioNow.current = radio;
 
   const clearRadioRetry = useCallback(() => {
@@ -55,20 +57,28 @@ export function useRadio({
   }, []);
 
   const stopRadio = useCallback(() => {
+    refillGen.current += 1;
+    radioLoading.current = false;
     clearRadioRetry();
     radioHistoryRef.current = [];
     setRadio(null);
   }, [clearRadioRetry]);
 
   async function startRadio(seed: RadioSeed) {
+    const gen = ++refillGen.current;
     try {
       const songs = await radioBatch(seed, []);
+      if (refillGen.current !== gen) return null;
       if (songs.length === 0) return "None of these songs are in your Navidrome yet.";
+      radioLoading.current = false;
+      clearRadioRetry();
+      gaveUpOn.current = null;
       onResetShuffle();
       playAll(songs);
       setRadio(seed);
       return null;
     } catch (problem) {
+      if (refillGen.current !== gen) return null;
       return problem instanceof Error ? problem.message : "The radio couldn't start";
     }
   }
@@ -89,10 +99,12 @@ export function useRadio({
   }
 
   function refill(seed: RadioSeed) {
+    const gen = ++refillGen.current;
     clearRadioRetry();
     radioLoading.current = true;
     moreRadio(seed)
       .then((songs) => {
+        if (refillGen.current !== gen || radioNow.current !== seed) return;
         if (songs.length === 0) {
           gaveUpOn.current = tracksRef.current[orderRef.current[positionRef.current]]?.trackId ?? null;
           return stopRadio();
@@ -113,28 +125,39 @@ export function useRadio({
         arrange(trimmed.tracks, trimmed.order, trimmed.position);
       })
       .catch(() => {
+        if (refillGen.current !== gen || radioNow.current !== seed) return;
         clearRadioRetry();
         radioRetryTimer.current = setTimeout(() => {
           radioRetryTimer.current = null;
-          if (radioNow.current === seed && !radioLoading.current) onRefillErrorSchedule()(seed);
+          if (refillGen.current === gen && radioNow.current === seed && !radioLoading.current) {
+            onRefillErrorSchedule()(seed);
+          }
         }, RADIO_RETRY_MS);
       })
       .finally(() => {
-        radioLoading.current = false;
+        if (refillGen.current === gen) radioLoading.current = false;
       });
   }
+  refillRef.current = refill;
 
   useEffect(() => {
-    if (hasAwayDevice || radioLoading.current || orderLength - position > RADIO_REFILL_AT) return;
+    if (
+      hasAwayDevice ||
+      radioLoading.current ||
+      radioRetryTimer.current !== null ||
+      orderLength - position > RADIO_REFILL_AT
+    ) {
+      return;
+    }
     if (radio) {
-      refill(radio);
+      refillRef.current(radio);
       return;
     }
     const last = queue[position];
     if (autoplayOption && last && repeat === "off" && gaveUpOn.current !== last.trackId) {
       setRadio({ trackId: last.trackId });
     }
-  });
+  }, [hasAwayDevice, orderLength, position, radio, queue, autoplayOption, repeat]);
 
   useEffect(() => clearRadioRetry, [clearRadioRetry]);
 

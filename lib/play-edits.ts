@@ -27,23 +27,29 @@ export async function deletePlay(userId: string, key: PlayKey): Promise<StoredPl
 }
 
 export async function deletePlays(userId: string, plays: PlayKey[]): Promise<number> {
-  let deleted = 0;
-  for (const play of plays.slice(0, MAX_PLAYS_PER_DELETE)) {
-    if (await deletePlay(userId, play)) deleted++;
-  }
-  return deleted;
+  const valid = plays
+    .slice(0, MAX_PLAYS_PER_DELETE)
+    .filter((play) => UUID.test(play.playId) && !Number.isNaN(play.playedAt.getTime()));
+  if (valid.length === 0) return 0;
+  const result = await sql`
+    DELETE FROM plays p
+    USING unnest(${valid.map((play) => play.playId)}::uuid[], ${valid.map((play) => play.playedAt.toISOString())}::timestamptz[])
+      AS target(id, played_at)
+    WHERE p.user_id = ${userId} AND p.id = target.id AND p.played_at = target.played_at`;
+  if (result.count > 0) await deleteValues(keys.listeningRecord(userId));
+  return result.count;
 }
 
 export async function deleteAllPlays(userId: string): Promise<number> {
-  const plays = await sql.begin(async (transaction) => {
+  const count = await sql.begin(async (transaction) => {
     await transaction`DELETE FROM user_track_plays WHERE user_id = ${userId}`;
-    const deleted = await transaction`DELETE FROM plays WHERE user_id = ${userId} RETURNING track_id, played_at`;
+    const result = await transaction`DELETE FROM plays WHERE user_id = ${userId}`;
     await transaction`DELETE FROM import_state WHERE user_id = ${userId}`;
-    return deleted.map((row) => ({ trackId: row.track_id as string, playedAt: row.played_at as Date }));
+    return result.count;
   });
 
   await deleteValues(keys.listeningRecord(userId));
-  return plays.length;
+  return count;
 }
 
 export async function editPlay(

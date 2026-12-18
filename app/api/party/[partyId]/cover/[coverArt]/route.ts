@@ -1,7 +1,7 @@
 import { readCoverSize } from "@/lib/cover-size";
 import { MEDIA_SAFETY } from "@/lib/media-safety";
 import { fetchCoverArt, getNavidrome, isSongId, NavidromeBusy } from "@/lib/navidrome";
-import { isPartyId, partyHostFor } from "@/lib/parties";
+import { isPartyId, partyCoverHostFor } from "@/lib/parties";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: Context) {
   if (!userId) return Response.json({ error: "Log in to see covers" }, { status: 401 });
   const { partyId, coverArt } = await params;
   if (!isPartyId(partyId) || !isSongId(coverArt)) return Response.json({ error: "Unknown cover." }, { status: 404 });
-  const host = await partyHostFor(userId, partyId);
+  const host = await partyCoverHostFor(userId, partyId, coverArt);
   const server = host ? await getNavidrome(host) : null;
   if (!server) return Response.json({ error: "Unknown cover." }, { status: 404 });
   try {

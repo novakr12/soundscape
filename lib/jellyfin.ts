@@ -50,9 +50,14 @@ async function request(url: string, apiKey: string, path: string) {
     response = await send(`${url}${path}`, {
       headers: { Authorization: `MediaBrowser Token="${apiKey}"` },
       timeoutMs: 10_000,
+      redirect: "manual",
     });
   } catch {
     throw new JellyfinError("Jellyfin is unreachable at that address.");
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    throw new JellyfinError("Jellyfin redirected to another address. Use the direct server URL.");
   }
   if (response.status === 401 || response.status === 403) {
     throw new JellyfinError("Jellyfin did not accept that API key.");

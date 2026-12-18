@@ -190,6 +190,81 @@ export function scoreFinderArtist(query: string, name: string): number {
   return tier + squashFuzzy(fuzzyScore(query, name)) - Math.min(5, nameNorm.length * 0.04);
 }
 
+function albumBaseTitle(title: string) {
+  return title
+    .trim()
+    .replace(/\s*(?:\([^)]*\)|\[[^\]]*\])\s*$/g, "")
+    .replace(/\s+:\s+.*$/, "")
+    .trim();
+}
+
+/** Scores a finder album candidate on title and artist match quality without promoting artist-only hits. */
+export function scoreFinderAlbum(query: string, album: { title: string; artist: string }): number {
+  const ctx = songQueryContext(query);
+  if (!ctx) return 0;
+
+  const titleNorm = normalize(album.title);
+  if (!titleNorm) return 0;
+  const titleStrip = stripPunctuation(album.title);
+  const titleSlug = slug(album.title);
+  const cleanTitleSlug = slug(songTitle(album.title));
+  const baseTitle = albumBaseTitle(album.title);
+  const baseTitleNorm = normalize(baseTitle);
+  const baseTitleStrip = stripPunctuation(baseTitle);
+  const artistTitleNorm = normalize(`${album.artist} ${album.title}`);
+  const titleArtistNorm = normalize(`${album.title} ${album.artist}`);
+  const artistTitleStrip = stripPunctuation(`${album.artist} ${album.title}`);
+  const titleArtistStrip = stripPunctuation(`${album.title} ${album.artist}`);
+
+  let tier = 0;
+  if (titleNorm === ctx.qNorm) {
+    tier = 1000;
+  } else if (
+    (baseTitleNorm !== "" && baseTitleNorm === ctx.qNorm) ||
+    (ctx.qStrip !== "" && baseTitleStrip === ctx.qStrip)
+  ) {
+    tier = 990;
+  } else if (
+    (ctx.qStrip !== "" && titleStrip === ctx.qStrip) ||
+    (ctx.qSlug !== "" && (titleSlug === ctx.qSlug || cleanTitleSlug === ctx.qSlug))
+  ) {
+    tier = 800;
+  } else if (
+    artistTitleNorm === ctx.qNorm ||
+    titleArtistNorm === ctx.qNorm ||
+    (ctx.qStrip !== "" && (artistTitleStrip === ctx.qStrip || titleArtistStrip === ctx.qStrip))
+  ) {
+    tier = 700;
+  } else if (titleNorm.startsWith(ctx.qNorm) || (ctx.qStrip !== "" && titleStrip.startsWith(ctx.qStrip))) {
+    tier = 500;
+  } else if (titleNorm.includes(` ${ctx.qNorm}`) || (ctx.qStrip !== "" && titleStrip.includes(` ${ctx.qStrip}`))) {
+    tier = 350;
+  } else {
+    const titleTokens = tokenize(album.title);
+    const inTitle = allTokensMatch(ctx.qTokens, titleTokens);
+    if (inTitle.exact) {
+      tier = 300;
+    } else if (inTitle.prefix) {
+      tier = 200;
+    } else {
+      const anyTitleTokenMatch = ctx.qTokens.some((qt) => titleTokens.some((tt) => tt.startsWith(qt)));
+      if (anyTitleTokenMatch) {
+        const combinedTokens = [...titleTokens, ...tokenize(album.artist)];
+        const inBoth = allTokensMatch(ctx.qTokens, combinedTokens);
+        if (inBoth.exact) tier = 180;
+        else if (inBoth.prefix) tier = 120;
+      }
+      if (tier === 0 && fuzzyScore(query, album.title) !== null) {
+        tier = 50;
+      }
+    }
+  }
+
+  if (tier === 0) return 0;
+  const combinedBoost = tier < 800 ? 0.25 * squashFuzzy(fuzzyScore(query, `${album.artist} ${album.title}`)) : 0;
+  return tier + squashFuzzy(fuzzyScore(query, album.title)) + combinedBoost - Math.min(5, titleNorm.length * 0.04);
+}
+
 /** Ranks Navidrome candidate songs so exact, stripped-punctuation, and prefix title matches lead. */
 export function rankNavidromeSongs<T extends { title: string; artist: string; album?: string }>(
   query: string,

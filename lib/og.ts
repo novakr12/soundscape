@@ -1,5 +1,5 @@
 import { coverUrl, FALLBACK_COVER, getCover } from "./covers";
-import { request } from "./http";
+import { readResponseBytes, request } from "./http";
 
 export const FALLBACK = `data:image/svg+xml;base64,${Buffer.from(FALLBACK_COVER).toString("base64")}`;
 const IMAGE_TYPES = ["image/jpeg", "image/png"];
@@ -85,8 +85,8 @@ async function coverImage(cover: string): Promise<string | undefined> {
     await response.body?.cancel().catch(() => {});
     return undefined;
   }
-  const data = Buffer.from(await response.arrayBuffer());
-  return data.length <= MAX_IMAGE_BYTES ? `data:${type};base64,${data.toString("base64")}` : undefined;
+  const data = await readResponseBytes(response, MAX_IMAGE_BYTES);
+  return data ? `data:${type};base64,${data.toString("base64")}` : undefined;
 }
 
 export async function loadCovers(urls: (string | undefined)[]) {

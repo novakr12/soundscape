@@ -101,4 +101,27 @@ describe("matchArtistSongs", () => {
       ["s-out", "s-out-live"],
     );
   });
+
+  it("handles large duplicate-title track lists monotonically without quadratic scans", () => {
+    const played = Array.from({ length: 1000 }, (_, i) => ({
+      title: `Track ${i % 200}`,
+      album: `Album ${Math.floor(i / 200)}`,
+    }));
+    const nav = played.map((entry, i) => ({
+      id: `n-${i}`,
+      title: entry.title,
+      artist: "Artist",
+      album: entry.album,
+      albumId: `al-${entry.album}`,
+    }));
+    nav.push({ id: "n-extra", title: "Brand New", artist: "Artist", album: "Single", albumId: "al-single" });
+
+    const { matched, extra } = matchArtistSongs(played, nav);
+    assert.equal(matched.length, 1000);
+    assert.equal(matched[205]?.id, "n-205");
+    assert.deepEqual(
+      extra.map((s) => s.id),
+      ["n-extra"],
+    );
+  });
 });

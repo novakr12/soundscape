@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { albumIdFor, artistIdFor } from "@/lib/catalog";
 import {
   type Asked,
   type Device,
@@ -14,6 +13,7 @@ import {
   shownPlayback,
 } from "@/lib/devices";
 import { nextRepeat, SEEK_STEP_SECONDS, type Shortcut } from "@/lib/play-queue";
+import { albumPage, artistPage } from "@/lib/player-tracks";
 import { stepVolume, toggleMuteVolume, VOLUME_KEY_STEP } from "@/lib/volume";
 import CoverPicture from "./cover-picture";
 import { KindIcon, useLater, usePaced, useResetTimer } from "./devices";
@@ -68,8 +68,9 @@ export default function RemoteBar({
   canLove: boolean;
 }) {
   const [asked, setAsked] = useState<Asked | null>(null);
-  const now = useNow(500);
   const [guess, setGuess] = useState<Guess | null>(null);
+  const tickRemote = Boolean(guess || (device.state.track && !device.state.loading && device.state.playing));
+  const now = useNow(500, tickRemote);
   const [seeking, setSeeking] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
   const [volumePeek, setVolumePeek] = useState(0);
@@ -217,20 +218,8 @@ export default function RemoteBar({
     [keys],
   );
   const entrance = useBarEntrance(true);
-  const fallbackArtistId = track ? artistIdFor(track.artist) : "";
-  const artistHref = track
-    ? (track.artistHref ??
-      (fallbackArtistId
-        ? `/artist/${encodeURIComponent(fallbackArtistId)}?name=${encodeURIComponent(track.artist)}`
-        : `/music?q=${encodeURIComponent(track.artist)}`))
-    : "";
-  const fallbackAlbumId = track?.album ? albumIdFor(track.artist, track.album) : null;
-  const albumHref = track?.album
-    ? (track.albumHref ??
-      (fallbackAlbumId
-        ? `/album/${encodeURIComponent(fallbackAlbumId)}?artist=${encodeURIComponent(track.artist)}&title=${encodeURIComponent(track.album)}`
-        : `/music?q=${encodeURIComponent(track.album)}`))
-    : undefined;
+  const artistHref = track ? artistPage(track) : "";
+  const albumHref = track ? (albumPage(track) ?? undefined) : undefined;
 
   const liveTime = () => {
     if (seeking !== null) return seeking;

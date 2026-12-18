@@ -109,7 +109,7 @@ export async function importListens(userId: string, listens: Listen[], tx?: Tran
   const albumLinks = valid.flatMap((listen, i) =>
     listen.album ? [{ trackId: resolved[i].trackId, album: listen.album, number: listen.trackNumber }] : [],
   );
-  if (albumLinks.length > 0) await linkAlbums(albumLinks);
+  if (albumLinks.length > 0) await linkAlbums(albumLinks, "listen", tx);
 
   const plays = valid.map((listen, i) => ({ trackId: resolved[i].trackId, playedAt: listen.playedAt }));
 

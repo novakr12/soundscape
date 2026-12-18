@@ -86,13 +86,22 @@ export function matchArtistAlbums<T extends { albumId: string; title: string }>(
   navidromeAlbums: readonly NavidromeArtistAlbum[],
 ) {
   const seenIds = new Set<string>();
-  const left: NavidromeArtistAlbum[] = [];
+  const unique: NavidromeArtistAlbum[] = [];
+  const byTitle = new Map<string, number[]>();
   for (const album of navidromeAlbums) {
     if (seenIds.has(album.id)) continue;
     seenIds.add(album.id);
-    left.push(album);
+    const index = unique.length;
+    unique.push(album);
+    const key = slug(album.name);
+    if (key) {
+      const list = byTitle.get(key);
+      if (list) list.push(index);
+      else byTitle.set(key, [index]);
+    }
   }
 
+  const used = new Uint8Array(unique.length);
   const albumHrefByTitleSlug = new Map<string, string>();
   const albumHrefByNavId = new Map<string, string>();
 
@@ -102,17 +111,18 @@ export function matchArtistAlbums<T extends { albumId: string; title: string }>(
     if (wanted) albumHrefByTitleSlug.set(wanted, href);
 
     if (!wanted) return undefined;
-    let firstMatch: NavidromeArtistAlbum | undefined;
-    for (let i = left.length - 1; i >= 0; i--) {
-      if (slug(left[i].name) === wanted) {
-        const [removed] = left.splice(i, 1);
-        albumHrefByNavId.set(removed.id, href);
-        firstMatch = removed;
-      }
+    const indices = byTitle.get(wanted);
+    if (!indices || indices.length === 0) return undefined;
+    byTitle.delete(wanted);
+    for (let i = indices.length - 1; i >= 0; i--) {
+      const idx = indices[i];
+      used[idx] = 1;
+      albumHrefByNavId.set(unique[idx].id, href);
     }
-    return firstMatch;
+    return unique[indices[0]];
   });
 
+  const left = unique.filter((_, i) => used[i] === 0);
   const extra = sortNavidromeAlbums(left);
   for (const album of extra) {
     const href = `/music?album=${encodeURIComponent(album.id)}`;
@@ -129,36 +139,72 @@ export function matchArtistSongs<T extends { title: string; album?: string }>(
   navidromeSongs: readonly NavidromeSong[],
 ) {
   const seenIds = new Set<string>();
-  const left: NavidromeSong[] = [];
+  const unique: NavidromeSong[] = [];
+  const songKeys: { title: string; album: string }[] = [];
+  const byTitle = new Map<string, number[]>();
+  const byTitleAlbum = new Map<string, number[]>();
   for (const song of navidromeSongs) {
     if (seenIds.has(song.id)) continue;
     seenIds.add(song.id);
-    left.push(song);
+    const idx = unique.length;
+    unique.push(song);
+    const key = titleKey(song.title);
+    const albumSlug = song.album ? slug(song.album) : "";
+    songKeys.push({ title: key, album: albumSlug });
+    if (key) {
+      const list = byTitle.get(key);
+      if (list) list.push(idx);
+      else byTitle.set(key, [idx]);
+      if (albumSlug) {
+        const pairKey = `${key}\n${albumSlug}`;
+        const pairList = byTitleAlbum.get(pairKey);
+        if (pairList) pairList.push(idx);
+        else byTitleAlbum.set(pairKey, [idx]);
+      }
+    }
   }
+
+  const used = new Uint8Array(unique.length);
+  const titleCursor = new Map<string, number>();
+  const pairCursor = new Map<string, number>();
+  const takeNext = (
+    map: Map<string, number[]>,
+    cursors: Map<string, number>,
+    key: string,
+  ): NavidromeSong | undefined => {
+    const list = map.get(key);
+    if (!list) return undefined;
+    let cursor = cursors.get(key) ?? 0;
+    while (cursor < list.length && used[list[cursor]]) cursor++;
+    if (cursor >= list.length) {
+      cursors.set(key, cursor);
+      return undefined;
+    }
+    const idx = list[cursor];
+    cursors.set(key, cursor + 1);
+    used[idx] = 1;
+    return unique[idx];
+  };
 
   const matched = played.map((track) => {
     const wanted = titleKey(track.title);
     if (!wanted) return undefined;
     const wantedAlbum = track.album ? slug(track.album) : "";
-    let at = wantedAlbum
-      ? left.findIndex(
-          (song) => titleKey(song.title) === wanted && Boolean(song.album && slug(song.album) === wantedAlbum),
-        )
-      : -1;
-    if (at < 0) at = left.findIndex((song) => titleKey(song.title) === wanted);
-    return at >= 0 ? left.splice(at, 1)[0] : undefined;
+    const exact = wantedAlbum ? takeNext(byTitleAlbum, pairCursor, `${wanted}\n${wantedAlbum}`) : undefined;
+    return exact ?? takeNext(byTitle, titleCursor, wanted);
   });
 
   const playedTitles = new Set(played.map((track) => titleKey(track.title)).filter(Boolean));
   const seenExtra = new Set<string>();
   const extra: NavidromeSong[] = [];
-  for (const song of left) {
-    const key = titleKey(song.title);
+  for (let i = 0; i < unique.length; i++) {
+    if (used[i]) continue;
+    const { title: key, album: albumSlug } = songKeys[i];
     if (key && playedTitles.has(key)) continue;
-    const dedupeKey = `${key}\n${song.album ? slug(song.album) : ""}`;
+    const dedupeKey = `${key}\n${albumSlug}`;
     if (seenExtra.has(dedupeKey)) continue;
     seenExtra.add(dedupeKey);
-    extra.push(song);
+    extra.push(unique[i]);
   }
 
   return { matched, extra };

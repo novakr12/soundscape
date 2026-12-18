@@ -1,7 +1,7 @@
 import { artistSearchQueries, matchesArtistRecord, matchesSongForArtist, sortNavidromeAlbums } from "./artist-catalog";
 import { artistIdFor, mainArtist, slug } from "./catalog";
 import { fromReplayGain, type Gain } from "./levelling";
-import { call, isSongId, type Navidrome, NavidromeError } from "./navidrome";
+import { call, isSongId, mapWithConcurrency, type Navidrome, NavidromeError } from "./navidrome";
 import { navidromeSearchQueries, rankNavidromeSongs } from "./navidrome-search";
 
 export type NavidromeLibrary = { id: string; name: string };
@@ -161,7 +161,11 @@ const SEARCH_POOL = 100;
 
 export type NavidromeArtistHit = { id: string; name: string; coverArt?: string };
 
+export type NavidromeAlbumHit = { id: string; name: string; artist: string; coverArt?: string };
+
 type RawArtistHit = { id?: unknown; name?: unknown; coverArt?: unknown };
+
+type RawAlbumHit = { id?: unknown; name?: unknown; artist?: unknown; coverArt?: unknown };
 
 function toArtistHits(list: RawArtistHit[] | undefined): NavidromeArtistHit[] {
   return (list ?? []).flatMap((raw) => {
@@ -173,41 +177,60 @@ function toArtistHits(list: RawArtistHit[] | undefined): NavidromeArtistHit[] {
   });
 }
 
-/** Searches Navidrome songs and artists with punctuation fallbacks and ranks exact title matches first. */
+function toAlbumHits(list: RawAlbumHit[] | undefined): NavidromeAlbumHit[] {
+  return (list ?? []).flatMap((raw) => {
+    const id = typeof raw.id === "string" ? raw.id : null;
+    const name = text(raw.name);
+    if (!id || !isSongId(id) || !name) return [];
+    const coverArt = text(raw.coverArt);
+    return [
+      {
+        id,
+        name,
+        artist: text(raw.artist) ?? "Unknown artist",
+        ...(coverArt && isSongId(coverArt) ? { coverArt } : {}),
+      },
+    ];
+  });
+}
+
+/** Searches Navidrome songs, artists, and albums with punctuation fallbacks and ranks exact title matches first. */
 export async function searchLibraryFinder(
   server: Navidrome,
   query: string,
-  options: { songSize: number; artistSize: number; libraryId?: string },
-): Promise<{ songs: NavidromeSong[]; artists: NavidromeArtistHit[] }> {
+  options: { songSize: number; artistSize: number; albumSize?: number; libraryId?: string },
+): Promise<{ songs: NavidromeSong[]; artists: NavidromeArtistHit[]; albums: NavidromeAlbumHit[] }> {
   const queries = navidromeSearchQueries(query);
-  if (queries.length === 0 || (options.songSize <= 0 && options.artistSize <= 0)) {
-    return { songs: [], artists: [] };
+  const albumCount = Math.max(0, options.albumSize ?? 0);
+  if (queries.length === 0 || (options.songSize <= 0 && options.artistSize <= 0 && albumCount <= 0)) {
+    return { songs: [], artists: [], albums: [] };
   }
   const songPool = options.songSize > 0 ? Math.max(options.songSize, SEARCH_POOL) : 0;
   const artistCount = Math.max(0, options.artistSize);
   let foundSongs: NavidromeSong[] = [];
   let foundArtists: NavidromeArtistHit[] = [];
+  let foundAlbums: NavidromeAlbumHit[] = [];
   for (const candidate of queries) {
     const params: [string, string][] = [
       ["query", candidate],
       ["songCount", String(songPool)],
       ["songOffset", "0"],
       ["artistCount", String(artistCount)],
-      ["albumCount", "0"],
+      ["albumCount", String(albumCount)],
     ];
     if (options.libraryId && isSongId(options.libraryId)) params.push(["musicFolderId", options.libraryId]);
-    const result = await call<{ searchResult3?: { song?: RawSong[]; artist?: RawArtistHit[] } }>(
-      server,
-      "search3",
-      params,
-    );
+    const result = await call<{
+      searchResult3?: { song?: RawSong[]; artist?: RawArtistHit[]; album?: RawAlbumHit[] };
+    }>(server, "search3", params);
     foundSongs = songPool > 0 ? songs(result.searchResult3?.song) : [];
     foundArtists = artistCount > 0 ? toArtistHits(result.searchResult3?.artist) : [];
-    if (foundSongs.length > 0 || foundArtists.length > 0) break;
+    foundAlbums = albumCount > 0 ? toAlbumHits(result.searchResult3?.album) : [];
+    if (foundSongs.length > 0 || foundArtists.length > 0 || foundAlbums.length > 0) break;
   }
   return {
     songs: options.songSize > 0 ? rankNavidromeSongs(query, foundSongs).slice(0, options.songSize) : [],
     artists: artistCount > 0 ? foundArtists.slice(0, artistCount) : [],
+    albums: albumCount > 0 ? foundAlbums.slice(0, albumCount) : [],
   };
 }
 
@@ -229,13 +252,24 @@ export async function getAllLibrarySongs(
       size: batchSize,
     });
     if (batch === 0 && found.length === 0) {
-      const albumIds = await getLibraryAlbums(server, {
-        libraryId,
-        order: "artist",
-        offset: 0,
-        size: batchSize,
-      });
-      return albumIds.length > 0 ? getSongsOfAlbums(server, albumIds) : [];
+      const seenAlbums = new Set<string>();
+      const allAlbumIds: string[] = [];
+      for (let albumBatch = 0; albumBatch < maxBatches; albumBatch++) {
+        const page = await getLibraryAlbums(server, {
+          libraryId,
+          order: "artist",
+          offset: albumBatch * batchSize,
+          size: batchSize,
+        });
+        const addedAlbumsBefore = allAlbumIds.length;
+        for (const albumId of page) {
+          if (seenAlbums.has(albumId)) continue;
+          seenAlbums.add(albumId);
+          allAlbumIds.push(albumId);
+        }
+        if (page.length < batchSize || allAlbumIds.length === addedAlbumsBefore) break;
+      }
+      return allAlbumIds.length > 0 ? getSongsOfAlbums(server, allAlbumIds) : [];
     }
     const addedBefore = all.length;
     for (const song of found) {
@@ -554,22 +588,15 @@ export async function findNavidromeArtist(
   const albumsToFetch = primaryAlbums.slice(0, maxAlbums);
   const songsTruncated = primaryAlbums.length > maxAlbums;
 
-  const albumSongLists: NavidromeSong[][] = new Array(albumsToFetch.length).fill([]);
-  let next = 0;
-  async function worker() {
-    while (next < albumsToFetch.length) {
-      const at = next++;
-      const targetAlbum = albumsToFetch[at];
-      const fetched = await getNavidromeAlbum(server, targetAlbum.id).catch(() => null);
-      if (!fetched) continue;
-      albumSongLists[at] = fetched.songs.map((song) => ({
-        ...song,
-        album: song.album ?? (fetched.name !== "Untitled album" ? fetched.name : targetAlbum.name),
-        albumId: song.albumId ?? targetAlbum.id,
-      }));
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(5, albumsToFetch.length) }, worker));
+  const albumSongLists = await mapWithConcurrency(albumsToFetch, 5, async (targetAlbum) => {
+    const fetched = await getNavidromeAlbum(server, targetAlbum.id).catch(() => null);
+    if (!fetched) return [] as NavidromeSong[];
+    return fetched.songs.map((song) => ({
+      ...song,
+      album: song.album ?? (fetched.name !== "Untitled album" ? fetched.name : targetAlbum.name),
+      albumId: song.albumId ?? targetAlbum.id,
+    }));
+  });
 
   const songMap = new Map<string, NavidromeSong>();
   for (const list of albumSongLists) {
@@ -637,15 +664,7 @@ export async function findNavidromeAlbum(server: Navidrome, artist: string, titl
 }
 
 export async function getSongsOfAlbums(server: Navidrome, albumIds: string[], concurrency = 5) {
-  const found: NavidromeSong[][] = new Array(albumIds.length);
-  let next = 0;
-  async function worker() {
-    while (next < albumIds.length) {
-      const at = next++;
-      found[at] = await getAlbumSongs(server, albumIds[at]);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, albumIds.length) }, worker));
+  const found = await mapWithConcurrency(albumIds, concurrency, (albumId) => getAlbumSongs(server, albumId));
   return found.flat();
 }
 

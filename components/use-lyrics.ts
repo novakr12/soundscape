@@ -65,7 +65,11 @@ export function useLyrics({
     setActiveLine(-1);
     fetch(`/api/lyrics?${params}`, { signal: stop.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-      .then((answer: { lyrics: Lyrics | null }) => {
+      .then((answer: { lyrics: Lyrics | null; transient?: boolean }) => {
+        if (answer.transient) {
+          if (!stop.signal.aborted) setState({ key, failed: true });
+          return;
+        }
         rememberLyrics(key, answer.lyrics);
         if (!stop.signal.aborted) setState({ key, lyrics: answer.lyrics });
       })
@@ -98,17 +102,22 @@ export function useLyrics({
         timer = undefined;
       }
     };
+    const onSeeked = () => {
+      if (!document.hidden) tick();
+    };
     tick();
     arm();
     document.addEventListener("visibilitychange", arm);
     if (audio) {
       for (const event of PLAY_EVENTS) document.addEventListener(event, arm, true);
+      document.addEventListener("seeked", onSeeked, true);
     }
     return () => {
       if (timer !== undefined) clearInterval(timer);
       document.removeEventListener("visibilitychange", arm);
       if (audio) {
         for (const event of PLAY_EVENTS) document.removeEventListener(event, arm, true);
+        document.removeEventListener("seeked", onSeeked, true);
       }
     };
   }, [enabled, lyrics, playing, audio]);

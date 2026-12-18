@@ -1,3 +1,4 @@
+import type { TransactionSql } from "postgres";
 import { cache } from "react";
 import { albumIdFor, slug, songTitle } from "./catalog";
 import { sql } from "./postgres";
@@ -42,7 +43,11 @@ export function trackNumber(value: unknown) {
   return number >= 1 && number <= 999 ? number : undefined;
 }
 
-export async function linkAlbums(links: AlbumLink[], source: AlbumSource = "listen"): Promise<number> {
+export async function linkAlbums(
+  links: AlbumLink[],
+  source: AlbumSource = "listen",
+  tx?: TransactionSql,
+): Promise<number> {
   const firstAlbum = new Map<string, { trackId: string; slug: string; title: string; number: number | null }>();
   for (const link of links) {
     const title = cleanAlbum(link.album);
@@ -57,16 +62,20 @@ export async function linkAlbums(links: AlbumLink[], source: AlbumSource = "list
   const albums = [...firstAlbum.values()];
   if (albums.length === 0) return 0;
 
-  return sql.begin(async (transaction) => {
-    await transaction`
-      CREATE TEMPORARY TABLE album_links ON COMMIT DROP AS
-      SELECT * FROM unnest(
-        ${albums.map((album) => album.trackId)}::text[],
-        ${albums.map((album) => album.slug)}::text[],
-        ${albums.map((album) => album.title)}::text[],
-        ${albums.map((album) => album.number)}::int[]
-      ) AS link(track_id, slug, title, number)`;
+  async function run(transaction: TransactionSql): Promise<number> {
+    const trackIds = albums.map((album) => album.trackId);
+    const slugs = albums.map((album) => album.slug);
+    const titles = albums.map((album) => album.title);
+    const numbers = albums.map((album) => album.number);
     const targets = await transaction`
+      WITH album_links AS (
+        SELECT * FROM unnest(
+          ${trackIds}::text[],
+          ${slugs}::text[],
+          ${titles}::text[],
+          ${numbers}::int[]
+        ) AS link(track_id, slug, title, number)
+      )
       SELECT t.id AS track_id, t.album_id AS previous, t.artist_id || '-' || l.slug AS album_id, t.artist_id, l.title, l.number
       FROM album_links l JOIN tracks t ON t.id = l.track_id
       WHERE t.album_id IS NULL
@@ -99,12 +108,22 @@ export async function linkAlbums(links: AlbumLink[], source: AlbumSource = "list
       }
     }
     await transaction`
+      WITH album_links AS (
+        SELECT * FROM unnest(
+          ${trackIds}::text[],
+          ${slugs}::text[],
+          ${titles}::text[],
+          ${numbers}::int[]
+        ) AS link(track_id, slug, title, number)
+      )
       UPDATE tracks t SET track_number = l.number
       FROM album_links l
       WHERE t.id = l.track_id AND l.number IS NOT NULL AND t.track_number IS NULL
         AND t.album_id = t.artist_id || '-' || l.slug`;
     return targets.length;
-  });
+  }
+
+  return tx ? run(tx) : sql.begin(run);
 }
 
 function orderTracks(

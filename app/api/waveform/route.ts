@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 import { readPeaks } from "@/lib/waveform";
-import { getCachedWaveform, readWaveformParam, resolveWaveformTarget, saveCachedWaveform } from "@/lib/waveform-server";
+import {
+  getCachedWaveform,
+  isKnownTrack,
+  readWaveformParam,
+  resolveWaveformTarget,
+  saveCachedWaveform,
+} from "@/lib/waveform-server";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +62,12 @@ export async function POST(request: Request) {
     preview: payload.mode === "preview",
   });
   if (!target) {
+    return NextResponse.json({ error: "Unknown track" }, { status: 404 });
+  }
+  if (!target.writable) {
+    return NextResponse.json({ ok: true, cached: false }, { headers: { "cache-control": "private, no-store" } });
+  }
+  if (target.kind === "preview" && !(await isKnownTrack(target.trackId))) {
     return NextResponse.json({ error: "Unknown track" }, { status: 404 });
   }
 

@@ -9,7 +9,14 @@ const FUZZY_CUTOFF = "0.5";
 const MAX_TERMS = 12;
 
 export type SongResult = { trackId: string; title: string; artist: string; cover?: string; plays: number };
-export type AlbumResult = { albumId: string; title: string; artist: string; cover?: string; plays: number };
+export type AlbumResult = {
+  albumId: string;
+  title: string;
+  artist: string;
+  cover?: string;
+  plays: number;
+  href?: string;
+};
 export type ArtistResult = {
   artistId: string;
   name: string;
@@ -242,13 +249,17 @@ export async function searchSongs(text: string, limit = 8): Promise<SongResult[]
       SELECT h.id, h.title, a.name AS artist, h.cover,
              (${rankTarget(db, "h.vec", "h.ft", terms)} + ${combinedArtistBonus(db, "h.vec", "h.title", "a.name", terms)}) AS score
       FROM hits h JOIN artists a ON a.id = h.artist_id
+    ), top AS (
+      SELECT sc.id, sc.title, sc.artist, sc.cover, sc.score
+      FROM scored sc
+      ORDER BY sc.score DESC, sc.title, sc.artist
+      LIMIT ${limit}
     )
-    SELECT sc.id, sc.title, sc.artist, sc.cover, sc.score, coalesce(sum(p.plays), 0) AS plays
-    FROM scored sc
-    LEFT JOIN user_track_plays p ON p.track_id = sc.id
-    GROUP BY sc.id, sc.title, sc.artist, sc.cover, sc.score
-    ORDER BY sc.score DESC, sc.title, sc.artist
-    LIMIT ${limit}`;
+    SELECT top.id, top.title, top.artist, top.cover, top.score, coalesce(sum(p.plays), 0) AS plays
+    FROM top
+    LEFT JOIN user_track_plays p ON p.track_id = top.id
+    GROUP BY top.id, top.title, top.artist, top.cover, top.score
+    ORDER BY top.score DESC, top.title, top.artist`;
   });
   return rows.map((row) => ({
     trackId: row.id,

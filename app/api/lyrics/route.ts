@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { findLyrics } from "@/lib/lyrics";
+import { lookupLyrics } from "@/lib/lyrics";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 
 const LONGEST = 300;
@@ -15,12 +15,15 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const trackId = text(params.get("trackId"));
   if (!trackId) return NextResponse.json({ error: "trackId is required" }, { status: 400 });
-  const lyrics = await findLyrics(userId, {
+  const { lyrics, transientError } = await lookupLyrics(userId, {
     trackId,
     songId: text(params.get("songId")),
     artist: text(params.get("artist")),
     title: text(params.get("title")),
     album: text(params.get("album")),
   });
-  return NextResponse.json({ lyrics }, { headers: { "cache-control": "private, max-age=3600" } });
+  const cacheControl = transientError ? "private, no-store" : lyrics ? "private, max-age=3600" : "private, max-age=300";
+  return NextResponse.json(transientError ? { lyrics: null, transient: true } : { lyrics }, {
+    headers: { "cache-control": cacheControl },
+  });
 }

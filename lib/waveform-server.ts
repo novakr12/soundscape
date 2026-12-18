@@ -5,14 +5,15 @@ import { getValue, keys, setValue } from "./kv";
 import { isPlayableType, withMediaSafety } from "./media-safety";
 import { findFullSong, getNavidrome, isSongId, type Navidrome } from "./navidrome";
 import { canStream, readPartySongId } from "./parties";
+import { sql } from "./postgres";
 import { MAX_WAVEFORM_PREVIEW_BYTES, readPeaks } from "./waveform";
 
 export const WAVEFORM_TTL_SECONDS = 90 * 24 * 60 * 60;
 const MAX_PARAM_LENGTH = 300;
 
 export type WaveformTarget =
-  | { kind: "full"; cacheKey: string; server: Navidrome; rawSongId: string }
-  | { kind: "preview"; cacheKey: string; trackId: string };
+  | { kind: "full"; cacheKey: string; server: Navidrome; rawSongId: string; writable: boolean }
+  | { kind: "preview"; cacheKey: string; trackId: string; writable: boolean };
 
 export function readWaveformParam(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -36,6 +37,7 @@ export async function resolveWaveformTarget(
           cacheKey: keys.waveformFull(host, shared.songId),
           server: hostServer,
           rawSongId: shared.songId,
+          writable: host === userId,
         };
       }
       if (isSongId(query.songId)) {
@@ -46,6 +48,7 @@ export async function resolveWaveformTarget(
             cacheKey: keys.waveformFull(userId, query.songId),
             server,
             rawSongId: query.songId,
+            writable: true,
           };
         }
       }
@@ -59,6 +62,7 @@ export async function resolveWaveformTarget(
             cacheKey: keys.waveformFull(userId, resolvedSongId),
             server,
             rawSongId: resolvedSongId,
+            writable: true,
           };
         }
       }
@@ -70,10 +74,16 @@ export async function resolveWaveformTarget(
       kind: "preview",
       cacheKey: keys.waveformPreview(query.trackId),
       trackId: query.trackId,
+      writable: true,
     };
   }
 
   return null;
+}
+
+export async function isKnownTrack(trackId: string): Promise<boolean> {
+  const [row] = await sql`SELECT 1 FROM tracks WHERE id = ${trackId}`;
+  return Boolean(row);
 }
 
 export async function getCachedWaveform(target: WaveformTarget): Promise<number[] | null> {

@@ -18,7 +18,7 @@ export type PlayerTrack = {
 
 export type TrackInfo = { album?: string; albumHref?: string; cover?: string };
 
-export function artistPage(track: PlayerTrack) {
+export function artistPage(track: { artist: string; artistHref?: string | null }) {
   if (track.artistHref) return track.artistHref;
   const id = artistIdFor(track.artist);
   return id
@@ -26,7 +26,7 @@ export function artistPage(track: PlayerTrack) {
     : `/music?q=${encodeURIComponent(track.artist)}`;
 }
 
-export function albumPage(track: PlayerTrack) {
+export function albumPage(track: { artist: string; album?: string | null; albumHref?: string | null }) {
   if (track.albumHref) return track.albumHref;
   if (!track.album) return null;
   const id = albumIdFor(track.artist, track.album);

@@ -1,6 +1,6 @@
 import { resolveTracks } from "./aliases";
 import type { Listen } from "./imports";
-import { deletePlay } from "./play-edits";
+import { deletePlays, MAX_PLAYS_PER_DELETE } from "./play-edits";
 import { sql } from "./postgres";
 
 const SAME_PLAY_MS = 60 * 1000;
@@ -57,8 +57,9 @@ export async function findDuplicatePlays(userId: string): Promise<DuplicatePlay[
 
 export async function removeDuplicatePlays(userId: string, duplicates: DuplicatePlay[]): Promise<number> {
   let removed = 0;
-  for (const duplicate of duplicates) {
-    if (await deletePlay(userId, { playId: duplicate.playId, playedAt: duplicate.playedAt })) removed++;
+  for (let i = 0; i < duplicates.length; i += MAX_PLAYS_PER_DELETE) {
+    const chunk = duplicates.slice(i, i + MAX_PLAYS_PER_DELETE);
+    removed += await deletePlays(userId, chunk);
   }
   return removed;
 }

@@ -8,6 +8,37 @@ export function request(url: string | URL, { timeoutMs = 10_000, headers, signal
   return fetch(url, { cache: "no-store", ...init, headers: sent, signal: signal ?? AbortSignal.timeout(timeoutMs) });
 }
 
+export async function readResponseBytes(response: Response, maxBytes: number): Promise<Buffer | null> {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) {
+    const bytes = await response.arrayBuffer();
+    return bytes.byteLength <= maxBytes ? Buffer.from(bytes) : null;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return null;
+  }
+  return Buffer.concat(chunks, total);
+}
+
 export function limitedAudioStream(
   body: ReadableStream<Uint8Array>,
   maxBytes: number,

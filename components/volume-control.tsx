@@ -104,13 +104,36 @@ export function VolumeBar({
   );
 }
 
-export default function VolumeControl({ audio, level }: { audio: RefObject<HTMLAudioElement | null>; level: number }) {
+export type VolumeControlState = {
+  value: number;
+  onChange: (value: number) => void;
+  onToggleMute: () => void;
+  peekKey: number;
+  syncVolume: () => void;
+};
+
+export function useVolumeControl(
+  audio: RefObject<HTMLAudioElement | null>,
+  level: number,
+  fadeGainRef?: RefObject<number>,
+  activeElement?: HTMLAudioElement | null,
+): VolumeControlState {
   const [volume, setVolume] = useState(0.8);
   const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);
   const [peekKey, setPeekKey] = useState(0);
   const stateRef = useRef({ volume, muted });
   stateRef.current = { volume, muted };
+  const levelRef = useRef(level);
+  levelRef.current = level;
+
+  const syncVolume = useCallback(() => {
+    const element = audio.current;
+    if (!element) return;
+    const gain = levelRef.current * (fadeGainRef?.current ?? 1);
+    element.volume = audioVolume(stateRef.current.volume, gain);
+    element.muted = stateRef.current.muted;
+  }, [audio, fadeGainRef]);
 
   const toggleMute = useCallback(() => {
     const current = stateRef.current;
@@ -157,37 +180,54 @@ export default function VolumeControl({ audio, level }: { audio: RefObject<HTMLA
   }, [toggleMute]);
 
   useEffect(() => {
-    const element = audio.current;
+    const element = activeElement ?? audio.current;
     if (!element || !ready) return;
-    const follow = () => setMuted(element.muted);
+    const follow = () => {
+      if (element.dataset.fading === "1") return;
+      setMuted(element.muted);
+    };
     element.addEventListener("volumechange", follow);
     return () => element.removeEventListener("volumechange", follow);
-  }, [audio, ready]);
+  }, [audio, activeElement, ready]);
 
   useEffect(() => {
     if (!ready) return;
-    if (audio.current) {
-      audio.current.volume = audioVolume(volume, level);
-      audio.current.muted = muted;
+    const element = activeElement ?? audio.current;
+    if (element) {
+      const gain = level * (fadeGainRef?.current ?? 1);
+      element.volume = audioVolume(volume, gain);
+      element.muted = muted;
     }
     try {
       window.localStorage.setItem(KEY, JSON.stringify({ volume, muted }));
     } catch {}
-  }, [audio, volume, muted, level, ready]);
+  }, [audio, activeElement, volume, muted, level, fadeGainRef, ready]);
 
-  const shown = muted ? 0 : volume;
+  const onChange = useCallback((next: number) => {
+    setVolume(next);
+    setMuted(false);
+  }, []);
+
+  return {
+    value: muted ? 0 : volume,
+    onChange,
+    onToggleMute: toggleMute,
+    peekKey,
+    syncVolume,
+  };
+}
+
+export default function VolumeControl({ audio, level }: { audio: RefObject<HTMLAudioElement | null>; level: number }) {
+  const control = useVolumeControl(audio, level);
   return (
     <VolumeBar
-      value={shown}
-      onChange={(next) => {
-        setVolume(next);
-        setMuted(false);
-      }}
-      onToggleMute={toggleMute}
+      value={control.value}
+      onChange={control.onChange}
+      onToggleMute={control.onToggleMute}
       sliderLabel="Volume"
       muteLabel="Mute"
       unmuteLabel="Unmute"
-      peekKey={peekKey}
+      peekKey={control.peekKey}
     />
   );
 }

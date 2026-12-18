@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { interpretLrclibResponse, lyricsCacheKey } from "../lib/lyrics";
 import { currentLine, fromLrclib, fromNavidrome, fromSubsonicLyrics, parseLrc } from "../lib/lyrics-text";
 
 describe("lyrics", () => {
@@ -84,5 +85,17 @@ describe("lyrics", () => {
     });
     assert.equal(fromSubsonicLyrics({ value: "   \n " }), null);
     assert.equal(fromSubsonicLyrics(undefined), null);
+  });
+
+  it("scopes non-catalog lyrics cache keys per user and distinguishes LRCLIB outages from misses", async () => {
+    assert.equal(lyricsCacheKey("user-1", { trackId: "t-1", songId: "s-1" }, false), "lyrics:nd:user-1:s-1");
+    assert.equal(lyricsCacheKey("user-1", { trackId: "t-1" }, true), "lyrics:t-1");
+    assert.equal(lyricsCacheKey("user-1", { trackId: "t-1" }, false), "lyrics:u:user-1:t-1");
+
+    const outage = await interpretLrclibResponse(new Response("upstream error", { status: 503 }));
+    assert.deepEqual(outage, { lyrics: null, ok: false });
+
+    const cleanMiss = await interpretLrclibResponse(new Response("[]", { status: 200 }));
+    assert.deepEqual(cleanMiss, { lyrics: null, ok: true });
   });
 });
