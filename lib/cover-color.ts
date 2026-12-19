@@ -14,6 +14,11 @@ function rememberTint(url: string, color: string | null) {
   tintCache.set(url, color);
 }
 
+export function cachedCoverColor(src: string): string | null | undefined {
+  const url = sizedCover(src, 48) ?? src;
+  return tintCache.has(url) ? (tintCache.get(url) ?? null) : undefined;
+}
+
 let sampleCanvas: HTMLCanvasElement | null = null;
 let sampleContext: CanvasRenderingContext2D | null = null;
 

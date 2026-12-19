@@ -3,7 +3,9 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import { watchNativeBridge } from "@/lib/app-bridge";
 import {
+  type CustomEqPreset,
   clampBandGain,
+  deleteCustomEqPreset,
   EQ_BANDS,
   EQ_MAX_DB,
   EQ_MIN_DB,
@@ -14,7 +16,11 @@ import {
   eqCurvePoints,
   FLAT_BANDS,
   formatDb,
+  loadCustomEqPresets,
+  MAX_EQ_PRESET_NAME,
   presetForBands,
+  saveCustomEqPreset,
+  storeCustomEqPresets,
 } from "@/lib/equalizer";
 
 export default function EqualizerSettings({
@@ -25,6 +31,12 @@ export default function EqualizerSettings({
   onChange: (next: EqualizerOptions) => void;
 }) {
   const [nativeEq, setNativeEq] = useState(false);
+  const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>([]);
+  const [presetName, setPresetName] = useState("");
+
+  useEffect(() => {
+    setCustomPresets(loadCustomEqPresets());
+  }, []);
 
   useEffect(
     () =>
@@ -34,7 +46,8 @@ export default function EqualizerSettings({
     [],
   );
 
-  const activePreset = presetForBands(equalizer.bands);
+  const activePreset = presetForBands(equalizer.bands, customPresets);
+  const activeCustomName = activePreset.startsWith("custom:") ? activePreset.slice("custom:".length) : null;
   const curvePoints = eqCurvePoints(equalizer.bands);
 
   function setBand(index: number, raw: number) {
@@ -44,9 +57,32 @@ export default function EqualizerSettings({
   }
 
   function applyPreset(id: string) {
+    if (id.startsWith("custom:")) {
+      const targetName = id.slice("custom:".length);
+      const saved = customPresets.find((candidate) => candidate.name === targetName);
+      if (!saved) return;
+      onChange({ ...equalizer, bands: [...saved.bands] as EqBands });
+      return;
+    }
     const preset = EQ_PRESETS.find((candidate) => candidate.id === id);
     if (!preset) return;
     onChange({ ...equalizer, bands: [...preset.bands] as EqBands });
+  }
+
+  function savePreset() {
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    const next = saveCustomEqPreset(customPresets, trimmed, equalizer.bands);
+    setCustomPresets(next);
+    storeCustomEqPresets(next);
+    setPresetName("");
+  }
+
+  function deleteActivePreset() {
+    if (!activeCustomName) return;
+    const next = deleteCustomEqPreset(customPresets, activeCustomName);
+    setCustomPresets(next);
+    storeCustomEqPresets(next);
   }
 
   function resetFlat() {
@@ -78,11 +114,22 @@ export default function EqualizerSettings({
                 value={activePreset}
                 onChange={(event) => applyPreset(event.target.value)}
               >
-                {EQ_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}
-                  </option>
-                ))}
+                <optgroup label="Built-in">
+                  {EQ_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}
+                    </option>
+                  ))}
+                </optgroup>
+                {customPresets.length > 0 && (
+                  <optgroup label="Saved">
+                    {customPresets.map((preset) => (
+                      <option key={`custom:${preset.name}`} value={`custom:${preset.name}`}>
+                        {preset.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 {activePreset === "custom" && (
                   <option value="custom" disabled>
                     Custom
@@ -90,8 +137,34 @@ export default function EqualizerSettings({
                 )}
               </select>
             </label>
-            <button type="button" className="secondary" disabled={activePreset === "flat"} onClick={resetFlat}>
-              Reset
+            <div className="eq-toolbar-actions">
+              {activeCustomName && (
+                <button type="button" className="secondary" onClick={deleteActivePreset}>
+                  Delete
+                </button>
+              )}
+              <button type="button" className="secondary" disabled={activePreset === "flat"} onClick={resetFlat}>
+                Reset
+              </button>
+            </div>
+          </div>
+          <div className="eq-save-row">
+            <input
+              type="text"
+              maxLength={MAX_EQ_PRESET_NAME}
+              placeholder="Save preset as…"
+              aria-label="Equalizer preset name"
+              value={presetName}
+              onChange={(event) => setPresetName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  savePreset();
+                }
+              }}
+            />
+            <button type="button" className="secondary" disabled={!presetName.trim()} onClick={savePreset}>
+              Save preset
             </button>
           </div>
           <svg className="eq-curve" viewBox="0 0 200 44" aria-hidden="true" preserveAspectRatio="none">

@@ -24,6 +24,7 @@ export type PlayerOptions = {
   accent: string;
   accentIcon: boolean;
   accentFromCover: boolean;
+  accentTheme: boolean;
   equalizer: EqualizerOptions;
 };
 
@@ -45,6 +46,7 @@ export const DEFAULT_OPTIONS: PlayerOptions = {
   accent: DEFAULT_ACCENT,
   accentIcon: false,
   accentFromCover: false,
+  accentTheme: false,
   equalizer: DEFAULT_EQUALIZER,
 };
 
@@ -74,11 +76,12 @@ export function readOptions(raw: unknown): PlayerOptions {
     accentIcon: typeof saved.accentIcon === "boolean" ? saved.accentIcon : DEFAULT_OPTIONS.accentIcon,
     accentFromCover:
       typeof saved.accentFromCover === "boolean" ? saved.accentFromCover : DEFAULT_OPTIONS.accentFromCover,
+    accentTheme: typeof saved.accentTheme === "boolean" ? saved.accentTheme : DEFAULT_OPTIONS.accentTheme,
     equalizer: readEqualizer(saved.equalizer),
   };
 }
 
-export const ACCENT_SCRIPT = `try{(${paintAccent.toString()})(JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null")?.accent,document.documentElement)}catch{}`;
+export const ACCENT_SCRIPT = `try{const s=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null"),d=s?.theme==="dark"||(s?.theme!=="light"&&typeof window!=="undefined"&&!!window.matchMedia?.("(prefers-color-scheme: dark)").matches);(${paintAccent.toString()})(s?.accent,document.documentElement,Boolean(s?.accentTheme),d)}catch{}`;
 export const THEME_SCRIPT = `try{(${paintTheme.toString()})(JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null")?.theme,document.documentElement)}catch{}`;
 
 export function loadOptions(): PlayerOptions {

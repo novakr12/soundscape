@@ -16,6 +16,15 @@ export type EqPreset = {
   bands: EqBands;
 };
 
+export type CustomEqPreset = {
+  name: string;
+  bands: EqBands;
+};
+
+export const MAX_CUSTOM_EQ_PRESETS = 20;
+export const MAX_EQ_PRESET_NAME = 40;
+const CUSTOM_EQ_PRESETS_KEY = "soundscape:eq-presets";
+
 export const EQ_BANDS: readonly { hz: number; label: string; shortLabel: string }[] = [
   { hz: 29, label: "30 Hz", shortLabel: "30" },
   { hz: 59, label: "60 Hz", shortLabel: "60" },
@@ -84,11 +93,72 @@ export function readEqualizer(raw: unknown): EqualizerOptions {
   };
 }
 
-export function presetForBands(bands: readonly number[]): string {
+export function readCustomEqPresets(raw: unknown): CustomEqPreset[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const presets: CustomEqPreset[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.name !== "string") continue;
+    const name = entry.name.trim().slice(0, MAX_EQ_PRESET_NAME);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    presets.push({ name, bands: readEqBands(entry.bands) });
+    if (presets.length >= MAX_CUSTOM_EQ_PRESETS) break;
+  }
+  return presets;
+}
+
+export function saveCustomEqPreset(
+  existing: readonly CustomEqPreset[],
+  rawName: string,
+  bands: readonly number[],
+): CustomEqPreset[] {
+  const name = rawName.trim().slice(0, MAX_EQ_PRESET_NAME);
+  if (!name) return [...existing];
+  const cleanBands = readEqBands(bands);
+  const key = name.toLowerCase();
+  const idx = existing.findIndex((preset) => preset.name.toLowerCase() === key);
+  if (idx >= 0) {
+    const next = [...existing];
+    next[idx] = { name, bands: cleanBands };
+    return next;
+  }
+  if (existing.length >= MAX_CUSTOM_EQ_PRESETS) return [...existing];
+  return [...existing, { name, bands: cleanBands }];
+}
+
+export function deleteCustomEqPreset(existing: readonly CustomEqPreset[], name: string): CustomEqPreset[] {
+  const key = name.trim().toLowerCase();
+  return existing.filter((preset) => preset.name.toLowerCase() !== key);
+}
+
+export function loadCustomEqPresets(): CustomEqPreset[] {
+  try {
+    return readCustomEqPresets(JSON.parse(window.localStorage.getItem(CUSTOM_EQ_PRESETS_KEY) ?? "null"));
+  } catch {
+    return [];
+  }
+}
+
+export function storeCustomEqPresets(presets: readonly CustomEqPreset[]) {
+  try {
+    window.localStorage.setItem(CUSTOM_EQ_PRESETS_KEY, JSON.stringify(presets));
+  } catch {}
+}
+
+export function presetForBands(bands: readonly number[], custom: readonly CustomEqPreset[] = []): string {
   const match = EQ_PRESETS.find((preset) =>
     preset.bands.every((gain, index) => Math.abs(gain - (bands[index] ?? 0)) < 0.01),
   );
-  return match ? match.id : "custom";
+  if (match) return match.id;
+  const saved = custom.find((preset) =>
+    preset.bands.every((gain, index) => Math.abs(gain - (bands[index] ?? 0)) < 0.01),
+  );
+  return saved ? `custom:${saved.name}` : "custom";
 }
 
 export function formatDb(value: number): string {

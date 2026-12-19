@@ -6,6 +6,7 @@ import {
   heardStep,
   inOrder,
   insertAfter,
+  insertManyAfter,
   LONGEST_QUEUE,
   lockScreenPosition,
   moveAt,
@@ -72,6 +73,10 @@ describe("play queue", () => {
   it("puts a song right after the one playing, or removes one without losing its place", () => {
     assert.deepEqual(insertAfter([0, 1, 2], 0, 3), [0, 3, 1, 2]);
     assert.deepEqual(insertAfter([0, 1, 2], 2, 3), [0, 1, 2, 3]);
+    assert.deepEqual(insertManyAfter([0, 1, 2], 0, [3, 4, 5]), [0, 3, 4, 5, 1, 2]);
+    assert.deepEqual(insertManyAfter([0, 1, 2], 2, [3, 4]), [0, 1, 2, 3, 4]);
+    const sameOrder = [0, 1, 2];
+    assert.equal(insertManyAfter(sameOrder, 0, []), sameOrder);
     assert.deepEqual(removeAt([0, 1, 2, 3], 2, 0), { order: [1, 2, 3], position: 1 });
     assert.deepEqual(removeAt([0, 1, 2, 3], 1, 3), { order: [0, 1, 2], position: 1 });
     assert.deepEqual(removeAt([0, 1, 2], 1, 1), { order: [0, 1, 2], position: 1 });

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BRIDGE_EVENTS, registerOverlayCloser } from "@/lib/app-bridge";
+import { BRIDGE_EVENTS, type BridgeTrack, registerOverlayCloser } from "@/lib/app-bridge";
 import {
   type FinderAction,
   type FinderResults,
@@ -15,6 +15,7 @@ import {
   partitionFinderArtists,
   rankPromotedFinderEntities,
 } from "@/lib/finder";
+import { remoteTrack } from "@/lib/player-tracks";
 import { MIN_QUERY_LENGTH } from "@/lib/search-limits";
 import Cover from "./cover";
 import { type PlayerTrack, usePlayerActions } from "./player";
@@ -34,6 +35,7 @@ type Item = {
   icon?: "page" | "search";
   href?: string;
   track?: PlayerTrack;
+  album?: { artist: string; title: string; node?: string };
 };
 
 function typing(target: EventTarget | null) {
@@ -45,7 +47,7 @@ function typing(target: EventTarget | null) {
 
 export default function Finder({ username, admin }: { username: string | null; admin: boolean }) {
   const router = useRouter();
-  const { play, playNext, addToQueue } = usePlayerActions();
+  const { play, playFrom, playNext, addToQueue } = usePlayerActions();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -162,14 +164,23 @@ export default function Finder({ username, admin }: { username: string | null; a
           ? `/artist/${encodeURIComponent(artist.artistId)}`
           : `/artist/${encodeURIComponent(artist.artistId)}?name=${encodeURIComponent(artist.name)}`,
     });
-    const toAlbumItem = (album: FinderResults["albums"][number]): Item => ({
-      key: `album:${album.albumId}`,
-      kind: "Album",
-      title: album.title,
-      detail: album.artist,
-      cover: album.cover,
-      href: album.href ?? `/album/${encodeURIComponent(album.albumId)}`,
-    });
+    const toAlbumItem = (album: FinderResults["albums"][number]): Item => {
+      const href = album.href ?? `/album/${encodeURIComponent(album.albumId)}`;
+      const nodeId = href.startsWith("/music?") ? new URLSearchParams(href.slice("/music?".length)).get("album") : null;
+      return {
+        key: `album:${album.albumId}`,
+        kind: "Album",
+        title: album.title,
+        detail: album.artist,
+        cover: album.cover,
+        href,
+        album: {
+          artist: album.artist,
+          title: album.title,
+          ...(nodeId ? { node: `album:${nodeId}` } : {}),
+        },
+      };
+    };
     const music: Item[] = [
       ...promotedEntities.map((entity) =>
         entity.kind === "artist" ? toArtistItem(entity.artist) : toAlbumItem(entity.album),
@@ -221,6 +232,36 @@ export default function Finder({ username, admin }: { username: string | null; a
         close();
         return;
       }
+    }
+    if (item.album && action !== "open") {
+      const target = item.album;
+      const fallbackHref = item.href;
+      close();
+      const params = target.node
+        ? new URLSearchParams({ node: target.node })
+        : new URLSearchParams({ album: target.title, artist: target.artist });
+      fetch(`/api/app/library?${params}`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((page: { items?: { kind?: string; track?: BridgeTrack }[] } | null) => {
+          const tracks: PlayerTrack[] = (page?.items ?? [])
+            .filter((entry): entry is { kind: "song"; track: BridgeTrack } => entry.kind === "song" && !!entry.track)
+            .map(({ track }) => ({
+              ...remoteTrack({ ...track, albumHref: fallbackHref }),
+              ...(track.cover ? { cover: track.cover } : {}),
+              ...(track.duration != null ? { duration: track.duration } : {}),
+            }));
+          if (tracks.length === 0) {
+            if (fallbackHref) router.push(fallbackHref);
+            return;
+          }
+          if (action === "play") playFrom(tracks, 0);
+          else if (action === "next") playNext(tracks);
+          else if (action === "queue") addToQueue(tracks);
+        })
+        .catch(() => {
+          if (fallbackHref) router.push(fallbackHref);
+        });
+      return;
     }
     if (item.href) {
       router.push(item.href);
@@ -361,7 +402,7 @@ export default function Finder({ username, admin }: { username: string | null; a
                   {item.detail && <span className="muted">{item.detail}</span>}
                 </span>
                 <span className="finder-kind muted">{item.kind}</span>
-                {item.track && (
+                {(item.track || item.album) && (
                   <span className="finder-actions">
                     <button
                       type="button"

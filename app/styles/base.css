@@ -1,3 +1,21 @@
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #111111;
+}
+
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #666666;
+}
+
 @property --accent {
   syntax: "<color>";
   inherits: true;
@@ -35,7 +53,7 @@
   --brand-green: #05a14a;
   --logo-start: #05b851;
   --logo-end: #00ff66;
-  transition: --accent 420ms ease-out, --brand-green 420ms ease-out, --logo-start 420ms ease-out, --logo-end 420ms ease-out;
+  transition: --bg 420ms ease-out, --fg 420ms ease-out, --muted 420ms ease-out, --accent 420ms ease-out, --brand-green 420ms ease-out, --logo-start 420ms ease-out, --logo-end 420ms ease-out;
   --error: #c0392b;
   --series-1: var(--accent);
   --chart-grid: #e1e0d9;

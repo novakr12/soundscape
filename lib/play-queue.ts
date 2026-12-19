@@ -31,6 +31,11 @@ export function insertAfter(order: number[], position: number, index: number) {
   return [...order.slice(0, position + 1), index, ...order.slice(position + 1)];
 }
 
+export function insertManyAfter(order: number[], position: number, indices: readonly number[]) {
+  if (indices.length === 0) return order;
+  return [...order.slice(0, position + 1), ...indices, ...order.slice(position + 1)];
+}
+
 export function removeAt(order: number[], position: number, at: number) {
   if (at === position || at < 0 || at >= order.length) return { order, position };
   return { order: order.filter((_, i) => i !== at), position: at < position ? position - 1 : position };

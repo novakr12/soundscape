@@ -23,9 +23,12 @@ export function syncThemeColor(
       selector: string,
     ): Iterable<{ getAttribute(name: string): string | null; setAttribute(name: string, value: string): void }>;
   },
+  overrideBg?: string | null,
 ) {
   for (const meta of doc.querySelectorAll('meta[name="theme-color"]')) {
-    if (theme === "light") {
+    if (overrideBg) {
+      meta.setAttribute("content", overrideBg);
+    } else if (theme === "light") {
       meta.setAttribute("content", "#ffffff");
     } else if (theme === "dark") {
       meta.setAttribute("content", "#111111");

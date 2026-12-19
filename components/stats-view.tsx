@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AlbumList from "@/components/album-list";
 import ListeningHeatmap from "@/components/listening-heatmap";
 import { ArtistLink } from "@/components/music-links";
@@ -7,6 +8,7 @@ import { getListeningClock, type ListeningClock } from "@/lib/listening-clock";
 import {
   getListeningHeatmap,
   getListeningTime,
+  getOnThisDay,
   getPlaysPerDay,
   getTopArtists,
   getTopGenres,
@@ -122,7 +124,7 @@ function DataTable({ rows, label, artists = false }: { rows: RankedItem[]; label
 }
 
 export default async function StatsView({ userId }: { userId: string }) {
-  const [daily, totals, artists, genres, time, heatmap, albums] = await Promise.all([
+  const [daily, totals, artists, genres, time, heatmap, albums, onThisDay] = await Promise.all([
     getPlaysPerDay(userId),
     getTotals(userId),
     getTopArtists(userId),
@@ -130,6 +132,7 @@ export default async function StatsView({ userId }: { userId: string }) {
     getListeningTime(userId),
     getListeningHeatmap(userId),
     topAlbums(userId),
+    getOnThisDay(userId),
   ]);
   const yearPlays = heatmap.flat().reduce((sum, plays) => sum + plays, 0);
   const clock = await getListeningClock(userId, heatmap);
@@ -227,6 +230,33 @@ export default async function StatsView({ userId }: { userId: string }) {
           <h2>Top albums</h2>
           <p className="muted">All time.</p>
           <AlbumList albums={albums} />
+        </section>
+      )}
+
+      {onThisDay.length > 0 && (
+        <section className="chart-card">
+          <h2>On this day</h2>
+          <p className="muted">What you played on this date in previous years.</p>
+          <ul className="stack">
+            {onThisDay.map((entry) => (
+              <li key={entry.year}>
+                <strong>{entry.year}</strong>{" "}
+                <span className="muted">
+                  · {entry.plays} {entry.plays === 1 ? "play" : "plays"}
+                </span>
+                <ul>
+                  {entry.topSongs.map((song) => (
+                    <li key={`${entry.year}:${song.trackId}`}>
+                      <Link href={`/song/${encodeURIComponent(song.trackId)}`}>{song.title}</Link>{" "}
+                      <span className="muted">
+                        · <ArtistLink name={song.artist} /> ({song.plays} {song.plays === 1 ? "play" : "plays"})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </>

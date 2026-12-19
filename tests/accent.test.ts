@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ACCENT_PRESETS, paintAccent, resolveEffectiveAccent } from "../lib/accent";
+import {
+  ACCENT_PRESETS,
+  paintAccent,
+  resolveEffectiveAccent,
+  resolvePendingCoverColor,
+  tintedPalette,
+} from "../lib/accent";
 import { ACCENT_SCRIPT, readOptions } from "../lib/player-options";
 
 function root() {
@@ -60,5 +66,67 @@ describe("accent", () => {
     assert.equal(resolveEffectiveAccent("#3b82f6", true, "#c8c8d0", false), "#52525b");
     assert.equal(resolveEffectiveAccent("#3b82f6", true, null), "#3b82f6");
     assert.equal(resolveEffectiveAccent("#3b82f6", true, "bad"), "#3b82f6");
+  });
+
+  it("holds the previous cover color while the next cover color is still loading", () => {
+    assert.equal(resolvePendingCoverColor(true, "/api/cover/2", undefined, "#ec4899"), "#ec4899");
+    assert.equal(resolvePendingCoverColor(true, "/api/cover/2", "#3b82f6", "#ec4899"), "#3b82f6");
+    assert.equal(resolvePendingCoverColor(true, "/api/cover/2", null, "#ec4899"), null);
+    assert.equal(resolvePendingCoverColor(false, "/api/cover/2", undefined, "#ec4899"), null);
+    assert.equal(resolvePendingCoverColor(true, null, undefined, "#ec4899"), null);
+  });
+
+  it("tints surfaces cleanly with high WCAG contrast and skips monochrome accents", () => {
+    const luminance = (hex: string) => {
+      const ch = [1, 3, 5]
+        .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+        .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    };
+    const contrast = (a: string, b: string) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+
+    for (const preset of ACCENT_PRESETS) {
+      for (const dark of [true, false]) {
+        const tp = tintedPalette(preset.color, dark);
+        assert.ok(tp, `expected tinted palette for ${preset.name} (dark=${dark})`);
+        for (const value of Object.values(tp)) {
+          assert.match(value, /^#[0-9a-f]{6}$/);
+        }
+        assert.ok(contrast(tp.fg, tp.bg) >= 10, `fg/bg contrast low for ${preset.name} dark=${dark}`);
+        assert.ok(contrast(tp.fg, tp.surface) >= 10, `fg/surface contrast low for ${preset.name} dark=${dark}`);
+        assert.ok(contrast(tp.muted, tp.bg) >= 4.5, `muted/bg contrast low for ${preset.name} dark=${dark}`);
+        assert.ok(contrast(tp.muted, tp.surface) >= 4.5, `muted/surface contrast low for ${preset.name} dark=${dark}`);
+      }
+    }
+
+    assert.equal(tintedPalette("#c8c8d0", true), null);
+    assert.equal(tintedPalette("#52525b", false), null);
+    assert.equal(tintedPalette("#808080", true), null);
+
+    const page = root();
+    paintAccent("#1db954", page, true, true);
+    assert.equal(page.set.has("--accent"), false);
+    assert.ok(page.set.get("--bg"));
+    assert.ok(page.set.get("--fg"));
+    assert.ok(page.set.get("--muted"));
+
+    paintAccent("#1db954", page, false, true);
+    assert.equal(page.set.has("--bg"), false);
+    assert.equal(page.set.has("--fg"), false);
+    assert.equal(page.set.has("--muted"), false);
+
+    const scriptPage = root();
+    const store = {
+      "soundscape:player-options": JSON.stringify({ accent: "#1db954", accentTheme: true, theme: "dark" }),
+    };
+    new Function("localStorage", "document", "window", ACCENT_SCRIPT)(
+      { getItem: (key: string) => store[key as keyof typeof store] ?? null },
+      { documentElement: scriptPage },
+      {},
+    );
+    assert.equal(scriptPage.set.get("--bg"), tintedPalette("#1db954", true)?.bg);
   });
 });

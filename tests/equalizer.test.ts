@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   clampBandGain,
   DEFAULT_EQUALIZER,
+  deleteCustomEqPreset,
   EQ_BAND_COUNT,
   EQ_BANDS,
   EQ_MAX_DB,
@@ -11,9 +12,12 @@ import {
   eqCurvePoints,
   FLAT_BANDS,
   formatDb,
+  MAX_CUSTOM_EQ_PRESETS,
   presetForBands,
+  readCustomEqPresets,
   readEqBands,
   readEqualizer,
+  saveCustomEqPreset,
 } from "../lib/equalizer";
 
 describe("equalizer helpers", () => {
@@ -70,5 +74,31 @@ describe("equalizer helpers", () => {
     const extreme = eqCurvePoints([12, 0, 0, 0, 0, 0, 0, 0, 0, -12], 200, 44).split(" ");
     assert.equal(extreme[0], "5.0,5.0");
     assert.equal(extreme[9], "195.0,39.0");
+  });
+
+  it("saves, updates, deletes, validates, and matches custom EQ presets", () => {
+    const customBands = [5, 4, 3, 2, 1, 0, 0, 0, 0, 0];
+    let saved = saveCustomEqPreset([], "  Headphones  ", customBands);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, "Headphones");
+    assert.equal(presetForBands(customBands, saved), "custom:Headphones");
+
+    saved = saveCustomEqPreset(saved, "headphones", [1, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, "headphones");
+    assert.deepEqual(saved[0].bands, [1, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
+
+    const validated = readCustomEqPresets([
+      { name: "  A  ", bands: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+      { name: "a", bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { name: "   ", bands: FLAT_BANDS },
+      null,
+      ...Array.from({ length: MAX_CUSTOM_EQ_PRESETS + 5 }, (_, i) => ({ name: `P${i}`, bands: FLAT_BANDS })),
+    ]);
+    assert.equal(validated.length, MAX_CUSTOM_EQ_PRESETS);
+    assert.equal(validated[0].name, "A");
+
+    saved = deleteCustomEqPreset(saved, "HEADPHONES");
+    assert.equal(saved.length, 0);
   });
 });

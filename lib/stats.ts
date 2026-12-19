@@ -7,6 +7,8 @@ export type RankedItem = { name: string; plays: number };
 export type Totals = { plays: number; tracks: number; artists: number };
 export type GenreStats = { genres: RankedItem[]; coverage: number };
 export type ListeningTime = { ms: number; knownShare: number };
+export type OnThisDaySong = { trackId: string; title: string; artist: string; plays: number };
+export type OnThisDayYear = { year: number; plays: number; topSongs: OnThisDaySong[] };
 
 const DEFAULT_SONG_MS = 210_000;
 
@@ -108,4 +110,60 @@ export async function getTopGenres(userId: string, limit = 8): Promise<GenreStat
     genres: genres.map((row) => ({ name: row.name, plays: row.plays })),
     coverage: coverage.total === 0 ? 0 : coverage.with_genre / coverage.total,
   };
+}
+
+export function groupOnThisDayRows(
+  rows: readonly { year: number; trackId: string; title: string; artist: string; plays: number }[],
+  maxSongsPerYear = 3,
+): OnThisDayYear[] {
+  const byYear = new Map<number, { plays: number; songs: OnThisDaySong[] }>();
+  for (const row of rows) {
+    let bucket = byYear.get(row.year);
+    if (!bucket) {
+      bucket = { plays: 0, songs: [] };
+      byYear.set(row.year, bucket);
+    }
+    bucket.plays += row.plays;
+    bucket.songs.push({ trackId: row.trackId, title: row.title, artist: row.artist, plays: row.plays });
+  }
+  return [...byYear.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([year, bucket]) => ({
+      year,
+      plays: bucket.plays,
+      topSongs: bucket.songs
+        .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title))
+        .slice(0, maxSongsPerYear),
+    }));
+}
+
+export async function getOnThisDay(userId: string, now = new Date(), maxYears = 5): Promise<OnThisDayYear[]> {
+  const [yearStr, monthStr, dayStr] = localDay(now).split("-");
+  const currentYear = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  const rows = await sql`
+    SELECT extract(year FROM p.played_at AT TIME ZONE ${TIME_ZONE})::int AS year,
+           t.id AS "trackId",
+           t.title,
+           a.name AS artist,
+           count(*)::int AS plays
+    FROM plays p
+    JOIN tracks t ON t.id = p.track_id
+    JOIN artists a ON a.id = t.artist_id
+    WHERE p.user_id = ${userId}
+      AND extract(year FROM p.played_at AT TIME ZONE ${TIME_ZONE})::int < ${currentYear}
+      AND extract(month FROM p.played_at AT TIME ZONE ${TIME_ZONE})::int = ${month}
+      AND extract(day FROM p.played_at AT TIME ZONE ${TIME_ZONE})::int = ${day}
+    GROUP BY 1, t.id, t.title, a.name
+    ORDER BY 1 DESC, plays DESC, t.title ASC`;
+  return groupOnThisDayRows(
+    rows.map((row) => ({
+      year: Number(row.year),
+      trackId: String(row.trackId),
+      title: String(row.title),
+      artist: String(row.artist),
+      plays: Number(row.plays),
+    })),
+  ).slice(0, maxYears);
 }

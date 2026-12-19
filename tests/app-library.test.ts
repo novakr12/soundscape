@@ -13,6 +13,7 @@ describe("the app's library", () => {
     assert.deepEqual(readNode("library:2"), { kind: "library", id: "2" });
     assert.deepEqual(readNode("playlist:pl-1"), { kind: "playlist", id: "pl-1" });
     assert.deepEqual(readNode("playlists"), { kind: "playlists" });
+    assert.deepEqual(readNode("loved"), { kind: "loved" });
     assert.deepEqual(readNode("shuffle"), { kind: "shuffle" });
   });
 

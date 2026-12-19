@@ -8,7 +8,7 @@ import {
   countsAsPlay,
   heardStep,
   inOrder,
-  insertAfter,
+  insertManyAfter,
   moveAt,
   nextPosition,
   nextRepeat,
@@ -57,8 +57,8 @@ type PlayerContextValue = {
   repeat: Repeat;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
-  playNext: (track: PlayerTrack) => void;
-  addToQueue: (track: PlayerTrack) => void;
+  playNext: (track: PlayerTrack | PlayerTrack[]) => void;
+  addToQueue: (track: PlayerTrack | PlayerTrack[]) => void;
   remove: (position: number) => void;
   jumpTo: (position: number) => void;
   startRadio: (seed: RadioSeed) => Promise<string | null>;
@@ -255,16 +255,21 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     }
   }
 
-  function queueHere(track: PlayerTrack, nextUp: boolean) {
+  function queueHere(input: PlayerTrack | PlayerTrack[], nextUp: boolean) {
+    const list = Array.isArray(input) ? input : [input];
+    if (list.length === 0) return;
     if (orderRef.current.length === 0) {
       stopRadioRef.current();
-      arrange([track], [0], 0);
-      start(track);
+      arrange(list, inOrder(list.length), 0);
+      start(list[0]);
       return;
     }
-    const index = tracksRef.current.length;
-    const nextTracks = [...tracksRef.current, track];
-    const nextOrder = nextUp ? insertAfter(orderRef.current, positionRef.current, index) : [...orderRef.current, index];
+    const base = tracksRef.current.length;
+    const added = list.map((_, i) => base + i);
+    const nextTracks = [...tracksRef.current, ...list];
+    const nextOrder = nextUp
+      ? insertManyAfter(orderRef.current, positionRef.current, added)
+      : [...orderRef.current, ...added];
     arrange(nextTracks, nextOrder, positionRef.current);
   }
 
@@ -514,19 +519,36 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (inPartyAsGuest()) partyRef.current.leave();
   }
 
-  function enqueue(track: PlayerTrack, nextUp: boolean) {
+  function enqueue(input: PlayerTrack | PlayerTrack[], nextUp: boolean) {
+    const list = Array.isArray(input) ? input : [input];
+    if (list.length === 0) return;
+    const ordered = nextUp && list.length > 1 ? [...list].reverse() : list;
     if (inPartyAsGuest()) {
-      partyRef.current.add(handed(track), nextUp).then((problem) => setError(problem));
+      (async () => {
+        for (const track of ordered) {
+          const problem = await partyRef.current.add(handed(track), nextUp);
+          if (problem) {
+            setError(problem);
+            break;
+          }
+        }
+      })();
       return;
     }
     const target = away.current.device;
     if (target) {
-      sendTo(target, { do: "enqueue", track: handed(track), next: nextUp }).then((failure) => {
-        if (failure) queueHere(track, nextUp);
-      });
+      (async () => {
+        for (const track of ordered) {
+          const failure = await sendTo(target, { do: "enqueue", track: handed(track), next: nextUp });
+          if (failure) {
+            queueHere(list, nextUp);
+            break;
+          }
+        }
+      })();
       return;
     }
-    queueHere(track, nextUp);
+    queueHere(list, nextUp);
   }
 
   const { radio, stopRadio, startRadio, refill } = useRadio({
