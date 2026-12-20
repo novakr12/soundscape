@@ -5,6 +5,7 @@ import { findAllInLibrary, getNavidrome, isSongId, mapWithConcurrency, type Navi
 import {
   type AlbumOrder,
   findNavidromeAlbum,
+  findNavidromeArtist,
   getAlbumCards,
   getAllAlbumCards,
   getAllLibrarySongs,
@@ -179,4 +180,11 @@ export async function libraryAlbum(userId: string, artist: string, title: string
   if (!server) return { connected: false, title, items: [] };
   const album = await findNavidromeAlbum(server, artist, title);
   return album ? { connected: true, title: album.name, items: await songsOf(album.songs) } : null;
+}
+
+export async function libraryArtist(userId: string, artist: string): Promise<LibraryPage | null> {
+  const server = await getNavidrome(userId);
+  if (!server) return { connected: false, title: artist, items: [] };
+  const found = await findNavidromeArtist(server, artist);
+  return found ? { connected: true, title: found.name, items: await songsOf(found.songs) } : null;
 }

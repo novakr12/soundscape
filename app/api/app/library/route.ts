@@ -1,4 +1,4 @@
-import { libraryAlbum, libraryPage, librarySearch, readNode, readQuery } from "@/lib/app-library";
+import { libraryAlbum, libraryArtist, libraryPage, librarySearch, readNode, readQuery } from "@/lib/app-library";
 import { NavidromeError } from "@/lib/navidrome";
 import { sessionOrTokenUser, unauthorized } from "@/lib/token-auth";
 
@@ -19,6 +19,13 @@ export async function GET(request: Request) {
       if (!album) return Response.json({ error: "Send an album title to look up." }, { status: 400 });
       const artist = readQuery(params.get("artist")) ?? "";
       const page = await libraryAlbum(userId, artist, album);
+      if (!page) return Response.json({ error: "There's nothing here." }, { status: 404 });
+      return Response.json(page);
+    }
+    if (params.has("artist")) {
+      const artist = readQuery(params.get("artist"));
+      if (!artist) return Response.json({ error: "Send an artist name to look up." }, { status: 400 });
+      const page = await libraryArtist(userId, artist);
       if (!page) return Response.json({ error: "There's nothing here." }, { status: 404 });
       return Response.json(page);
     }
