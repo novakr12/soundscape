@@ -12,7 +12,7 @@ const lyricsCache = new Map<string, Lyrics | null>();
 type State = { key: string; lyrics: Lyrics | null } | { key: string; loading: true } | { key: string; failed: true };
 
 function keyOf(track: PlayerTrack) {
-  return `${track.trackId}|${track.songId ?? ""}`;
+  return `${track.trackId}|${track.songId ?? ""}|${track.album ?? ""}`;
 }
 
 function rememberLyrics(key: string, lyrics: Lyrics | null) {
@@ -60,6 +60,13 @@ export function useLyrics({
     const params = new URLSearchParams({ trackId: track.trackId, title: track.title, artist: track.artist });
     if (track.songId) params.set("songId", track.songId);
     if (track.album) params.set("album", track.album);
+    const rawDuration =
+      typeof track.duration === "number" && Number.isFinite(track.duration) && track.duration > 0
+        ? track.duration
+        : audio?.current && Number.isFinite(audio.current.duration) && audio.current.duration > 0
+          ? audio.current.duration
+          : undefined;
+    if (rawDuration !== undefined) params.set("duration", String(Math.round(rawDuration * 10) / 10));
     const stop = new AbortController();
     setState({ key, loading: true });
     setActiveLine(-1);
@@ -79,7 +86,7 @@ export function useLyrics({
     return () => {
       stop.abort();
     };
-  }, [enabled, key, track.trackId, track.songId, track.title, track.artist, track.album]);
+  }, [enabled, key, track.trackId, track.songId, track.title, track.artist, track.album, track.duration, audio]);
 
   const lyrics = "lyrics" in state && state.key === key ? state.lyrics : null;
 

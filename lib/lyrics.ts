@@ -1,14 +1,31 @@
 import { request } from "./http";
 import { getValue, setValue } from "./kv";
-import { fromLrclib, fromNavidrome, fromSubsonicLyrics, type LrclibHit, type Lyrics } from "./lyrics-text";
+import {
+  buildLrclibQueries,
+  fromLrclib,
+  fromNavidrome,
+  fromSubsonicLyrics,
+  isStrongSyncedMatch,
+  type LrclibHit,
+  type LrclibTarget,
+  type Lyrics,
+} from "./lyrics-text";
 import { call, getNavidrome, isSongId } from "./navidrome";
 import { sql } from "./postgres";
 
 const FOUND_SECONDS = 30 * 24 * 60 * 60;
+const INSTRUMENTAL_SECONDS = 7 * 24 * 60 * 60;
 const MISSING_SECONDS = 24 * 60 * 60;
 const lrclib = () => process.env.LRCLIB_URL ?? "https://lrclib.net";
 
-export type LyricsQuery = { trackId: string; songId?: string; artist?: string; title?: string; album?: string };
+export type LyricsQuery = {
+  trackId: string;
+  songId?: string;
+  artist?: string;
+  title?: string;
+  album?: string;
+  duration?: number;
+};
 type LookupResult = { lyrics: Lyrics | null; ok: boolean };
 type SongFacts = { artist: string; title: string; album?: string; seconds?: number; inCatalog: boolean };
 
@@ -17,14 +34,22 @@ export function lyricsCacheKey(
   query: Pick<LyricsQuery, "trackId" | "songId">,
   inCatalog: boolean,
 ): string {
-  if (query.songId) return `lyrics:nd:${userId}:${query.songId}`;
-  return inCatalog ? `lyrics:${query.trackId}` : `lyrics:u:${userId}:${query.trackId}`;
+  if (query.songId) return `lyrics:v2:nd:${userId}:${query.songId}`;
+  return inCatalog ? `lyrics:v2:${query.trackId}` : `lyrics:v2:u:${userId}:${query.trackId}`;
 }
 
-export async function interpretLrclibResponse(response: Response, seconds?: number): Promise<LookupResult> {
+export async function interpretLrclibResponse(
+  response: Response,
+  target?: number | LrclibTarget,
+): Promise<LookupResult> {
   if (!response.ok) return { lyrics: null, ok: false };
   const hits = (await response.json()) as LrclibHit[];
-  return { lyrics: Array.isArray(hits) ? fromLrclib(hits, seconds) : null, ok: true };
+  return { lyrics: Array.isArray(hits) ? fromLrclib(hits, target) : null, ok: true };
+}
+
+function hitKey(hit: LrclibHit): string {
+  if (typeof hit.id === "number" && Number.isFinite(hit.id)) return `id:${hit.id}`;
+  return `${hit.artistName ?? ""}\0${hit.trackName ?? ""}\0${hit.albumName ?? ""}\0${hit.duration ?? ""}`;
 }
 
 async function fromNavidromeFor(userId: string, songId: string): Promise<LookupResult> {
@@ -61,34 +86,65 @@ async function songFacts(query: LyricsQuery): Promise<SongFacts | null> {
     SELECT t.title, a.name AS artist, t.duration_ms, al.title AS album
     FROM tracks t JOIN artists a ON a.id = t.artist_id LEFT JOIN albums al ON al.id = t.album_id
     WHERE t.id = ${query.trackId}`;
-  const artist = (row?.artist as string | undefined) ?? query.artist;
-  const title = (row?.title as string | undefined) ?? query.title;
+  const artist = query.artist ?? (row?.artist as string | undefined);
+  const title = query.title ?? (row?.title as string | undefined);
   if (!artist || !title) return null;
   const durationMs = row?.duration_ms as number | null | undefined;
+  const queryDuration =
+    typeof query.duration === "number" && Number.isFinite(query.duration) && query.duration > 0
+      ? query.duration
+      : undefined;
   return {
     artist,
     title,
-    album: (row?.album as string | null | undefined) ?? query.album,
-    seconds: durationMs ? durationMs / 1000 : undefined,
+    album: query.album ?? (row?.album as string | null | undefined) ?? undefined,
+    seconds: queryDuration ?? (durationMs ? durationMs / 1000 : undefined),
     inCatalog: Boolean(row),
   };
 }
 
 async function fromLrclibFor(facts: SongFacts | null): Promise<LookupResult> {
   if (!facts) return { lyrics: null, ok: true };
-  const url = new URL("/api/search", lrclib());
-  url.searchParams.set("artist_name", facts.artist);
-  url.searchParams.set("track_name", facts.title);
-  if (facts.album) url.searchParams.set("album_name", facts.album);
-  try {
-    const first = await interpretLrclibResponse(await request(url, { timeoutMs: 8000 }), facts.seconds);
-    if (!first.ok) return first;
-    if (first.lyrics || !facts.album) return first;
-    url.searchParams.delete("album_name");
-    return await interpretLrclibResponse(await request(url, { timeoutMs: 8000 }), facts.seconds);
-  } catch {
-    return { lyrics: null, ok: false };
+  const target: LrclibTarget = {
+    artist: facts.artist,
+    title: facts.title,
+    album: facts.album,
+    seconds: facts.seconds,
+  };
+  const collected: LrclibHit[] = [];
+  const seen = new Set<string>();
+  let anyError = false;
+
+  for (const params of buildLrclibQueries(facts)) {
+    const url = new URL("/api/search", lrclib());
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    try {
+      const response = await request(url, { timeoutMs: 8000 });
+      if (!response.ok) {
+        anyError = true;
+        continue;
+      }
+      const hits = (await response.json()) as LrclibHit[];
+      if (Array.isArray(hits)) {
+        for (const hit of hits) {
+          const key = hitKey(hit);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          collected.push(hit);
+        }
+      }
+      if (isStrongSyncedMatch(collected, target)) {
+        const lyrics = fromLrclib(collected, target);
+        if (lyrics) return { lyrics, ok: true };
+      }
+    } catch {
+      anyError = true;
+    }
   }
+
+  const finalLyrics = fromLrclib(collected, target);
+  if (finalLyrics) return { lyrics: finalLyrics, ok: true };
+  return { lyrics: null, ok: !anyError };
 }
 
 export async function lookupLyrics(
@@ -113,7 +169,8 @@ export async function lookupLyrics(
   const resolvedFacts = facts ?? (await songFacts(query));
   const lrclibResult = await fromLrclibFor(resolvedFacts);
   if (lrclibResult.lyrics) {
-    await setValue(key, { lyrics: lrclibResult.lyrics }, FOUND_SECONDS);
+    const ttl = lrclibResult.lyrics.instrumental ? INSTRUMENTAL_SECONDS : FOUND_SECONDS;
+    await setValue(key, { lyrics: lrclibResult.lyrics }, ttl);
     return { lyrics: lrclibResult.lyrics, transientError: false };
   }
   if (!lrclibResult.ok) transientError = true;
