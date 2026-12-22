@@ -69,8 +69,8 @@ export function useRadio({
     try {
       const songs = await radioBatch(seed, []);
       if (refillGen.current !== gen) return null;
-      if (songs.length === 0) return "None of these songs are in your Navidrome yet.";
       radioLoading.current = false;
+      if (songs.length === 0) return "None of these songs are in your Navidrome yet.";
       clearRadioRetry();
       gaveUpOn.current = null;
       onResetShuffle();
@@ -79,6 +79,7 @@ export function useRadio({
       return null;
     } catch (problem) {
       if (refillGen.current !== gen) return null;
+      radioLoading.current = false;
       return problem instanceof Error ? problem.message : "The radio couldn't start";
     }
   }

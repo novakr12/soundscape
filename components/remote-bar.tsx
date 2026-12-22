@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Asked,
@@ -18,7 +17,7 @@ import { stepVolume, toggleMuteVolume, VOLUME_KEY_STEP } from "@/lib/volume";
 import CoverPicture from "./cover-picture";
 import { KindIcon, useLater, usePaced, useResetTimer } from "./devices";
 import MarqueeText from "./marquee-text";
-import { SongLink } from "./music-links";
+import { SongLink, TrackByline } from "./music-links";
 import NowPlayingTheater from "./now-playing-theater";
 import type { PlayerTrack } from "./player";
 import { DevicesIcon, ExpandIcon, LyricsIcon, PauseIcon, PlayIcon, QueueIcon } from "./player-icons";
@@ -289,17 +288,7 @@ export default function RemoteBar({
                   title={[track.artist, track.album].filter(Boolean).join(" · ")}
                   resetKey={`${track.artist}|${track.album ?? ""}`}
                 >
-                  <Link className="music-link" href={artistHref} prefetch={false}>
-                    {track.artist}
-                  </Link>
-                  {track.album && albumHref && (
-                    <>
-                      {" · "}
-                      <Link className="music-link" href={albumHref} prefetch={false}>
-                        {track.album}
-                      </Link>
-                    </>
-                  )}
+                  <TrackByline track={track} />
                 </MarqueeText>
               </>
             ) : (

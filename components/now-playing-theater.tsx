@@ -1,13 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { BRIDGE_EVENTS, nativePort, registerOverlayCloser } from "@/lib/app-bridge";
 import { sampleCoverColor } from "@/lib/cover-color";
-import { albumPage, artistPage } from "@/lib/player-tracks";
 import CoverPicture from "./cover-picture";
 import MarqueeText from "./marquee-text";
-import { SongLink } from "./music-links";
+import { TrackByline, TrackTitle } from "./music-links";
 import type { PlayerTrack } from "./player";
 import { CloseIcon, FullscreenIcon, LyricsIcon } from "./player-icons";
 import PlayerLove from "./player-love";
@@ -173,8 +171,6 @@ export default function NowPlayingTheater({
     }
   }
 
-  const artistHref = artistPage(track);
-  const albumHref = albumPage(track) ?? undefined;
   const activeTint = track.cover && tint.src === track.cover ? tint.color : null;
 
   const lyricsBody = useMemo(() => {
@@ -280,19 +276,7 @@ export default function NowPlayingTheater({
                 }}
               >
                 <MarqueeText as="h2" className="theater-title" title={track.title} resetKey={track.title} active={open}>
-                  {!track.newSong ? (
-                    <SongLink trackId={track.trackId}>{track.title}</SongLink>
-                  ) : track.songId ? (
-                    <SongLink trackId={track.trackId} songId={track.songId}>
-                      {track.title}
-                    </SongLink>
-                  ) : track.albumHref ? (
-                    <Link className="music-link" href={track.albumHref} prefetch={false}>
-                      {track.title}
-                    </Link>
-                  ) : (
-                    track.title
-                  )}
+                  <TrackTitle track={track} />
                 </MarqueeText>
                 <MarqueeText
                   as="p"
@@ -301,17 +285,7 @@ export default function NowPlayingTheater({
                   resetKey={`${track.artist}|${track.album ?? ""}`}
                   active={open}
                 >
-                  <Link className="music-link" href={artistHref} prefetch={false}>
-                    {track.artist}
-                  </Link>
-                  {track.album && albumHref && (
-                    <>
-                      {" · "}
-                      <Link className="music-link" href={albumHref} prefetch={false}>
-                        {track.album}
-                      </Link>
-                    </>
-                  )}
+                  <TrackByline track={track} />
                 </MarqueeText>
               </div>
               <PlayerLove artist={track.artist} title={track.title} enabled={canLove} active={open} />

@@ -167,6 +167,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     finishEarly,
     startNextOnTime,
     fallAsleep,
+    fallingAsleep,
     watchLoading,
     scheduleSkip,
   } = useAudioDeck({
@@ -474,7 +475,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   function ended() {
     const audio = audioRef.current;
-    if (sleepRef.current?.kind === "song") {
+    if (sleepRef.current?.kind === "song" || fallingAsleep()) {
       chooseSleep(null);
       const index =
         nextPosition(positionRef.current, orderRef.current.length, repeatRef.current) ?? positionRef.current;
@@ -538,10 +539,11 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const target = away.current.device;
     if (target) {
       (async () => {
-        for (const track of ordered) {
+        for (const [at, track] of ordered.entries()) {
           const failure = await sendTo(target, { do: "enqueue", track: handed(track), next: nextUp });
           if (failure) {
-            queueHere(list, nextUp);
+            const left = ordered.slice(at);
+            queueHere(nextUp ? left.reverse() : left, nextUp);
             break;
           }
         }

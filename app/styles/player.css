@@ -369,6 +369,10 @@ main {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
 }
 
+.queue-menu[open] > .queue-menu-items {
+  animation: rise-in 140ms ease-out;
+}
+
 .playlist-picker {
   display: flex;
   flex-direction: column;
@@ -476,6 +480,7 @@ main {
 }
 
 .lyrics-panel .lyrics {
+  animation: fade-in 200ms ease-out;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -733,6 +738,7 @@ main {
 }
 
 .playing-elsewhere {
+  animation: fade-in 180ms ease-out;
   position: fixed;
   left: 50%;
   bottom: calc(1rem + env(safe-area-inset-bottom));

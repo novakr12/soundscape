@@ -18,9 +18,21 @@ export type PartyControls = {
   add: (track: HandedTrack, next: boolean) => Promise<string | null>;
 };
 
-async function answer(response: Response) {
+type Answer = { ok: boolean; party: PartyView | null; error: string | null };
+
+async function answer(response: Response): Promise<Answer> {
   const body = (await response.json().catch(() => null)) as { party?: PartyView | null; error?: string } | null;
   return { ok: response.ok, party: body?.party ?? null, error: body?.error ?? null };
+}
+
+async function post(url: string, body: unknown): Promise<Answer> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  if (!response) return { ok: false, party: null, error: "Couldn't reach Soundscape. Try again." };
+  return answer(response);
 }
 
 export function useParty(username: string | null, deviceId: () => string | null): PartyControls {
@@ -60,12 +72,7 @@ export function useParty(username: string | null, deviceId: () => string | null)
   }, [username, refresh, inParty]);
 
   async function start() {
-    const response = await fetch("/api/party", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deviceId: deviceRef.current() }),
-    });
-    const result = await answer(response);
+    const result = await post("/api/party", { deviceId: deviceRef.current() });
     if (result.ok) setParty(result.party);
     return result.error;
   }
@@ -73,12 +80,7 @@ export function useParty(username: string | null, deviceId: () => string | null)
   async function join(id: string) {
     const device = deviceRef.current();
     if (!device) return "This device isn't connected yet. Try again in a moment.";
-    const response = await fetch(`/api/party/${encodeURIComponent(id)}/join`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deviceId: device }),
-    });
-    const result = await answer(response);
+    const result = await post(`/api/party/${encodeURIComponent(id)}/join`, { deviceId: device });
     if (result.ok) setParty(result.party);
     return result.error;
   }
@@ -91,23 +93,13 @@ export function useParty(username: string | null, deviceId: () => string | null)
   async function invite(users: string[]) {
     const current = partyRef.current;
     if (!current) return "Start a listening party first.";
-    const response = await fetch(`/api/party/${current.id}/invite`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ users }),
-    });
-    return (await answer(response)).error;
+    return (await post(`/api/party/${current.id}/invite`, { users })).error;
   }
 
   async function add(track: HandedTrack, next: boolean) {
     const current = partyRef.current;
     if (!current) return "You're not at a listening party.";
-    const response = await fetch(`/api/party/${current.id}/add`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ track, next }),
-    });
-    const problem = (await answer(response)).error;
+    const problem = (await post(`/api/party/${current.id}/add`, { track, next })).error;
     if (!problem) setTimeout(refresh, 1500);
     return problem;
   }
@@ -250,11 +242,12 @@ export function PartySection({ controls }: { controls: PartyControls }) {
           type="button"
           className="secondary"
           onClick={async (event) => {
+            const input = event.currentTarget.parentElement?.querySelector("input");
             if (await copyText(link)) {
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
             } else {
-              event.currentTarget.parentElement?.querySelector("input")?.select();
+              input?.select();
             }
           }}
         >

@@ -501,6 +501,35 @@ describe("player", () => {
     await waitForSong(next);
   });
 
+  it("stays asleep when the song ends while the sleep timer fades out", async () => {
+    await page.evaluate(() => {
+      const real = window.setTimeout.bind(window);
+      window.setTimeout = ((run: () => void, wait?: number) =>
+        real(run, wait && wait > 600_000 ? 200 : wait)) as typeof window.setTimeout;
+    });
+    const before = (await title()) ?? "";
+    const volume = await page.evaluate(() => document.querySelector<HTMLAudioElement>(".player audio")?.volume);
+    await nearTheEnd(5);
+    await page.locator('[data-player="sleep"]').click();
+    await page.getByRole("button", { name: "In 15 minutes" }).click();
+    await page.waitForFunction(
+      (playing) => (document.querySelector(".player .now-playing strong")?.textContent ?? "") !== playing,
+      before,
+      { timeout: 15_000 },
+    );
+    await page.waitForTimeout(1500);
+    const audio = await page.evaluate(() => {
+      const element = document.querySelector<HTMLAudioElement>(".player audio");
+      return { paused: element?.paused, volume: element?.volume };
+    });
+    assert.equal(audio.paused, true);
+    assert.equal(typeof volume, "number");
+    assert.ok((audio.volume ?? 0) > 0);
+    const next = (await title()) ?? "";
+    await page.locator('[data-player="play"]').click();
+    await waitForSong(next);
+  });
+
   it("adds a song to a Navidrome playlist", async () => {
     await page.goto(`${BASE_URL}/music?album=e2e-album`, { waitUntil: "domcontentloaded" });
     await waitForSongs(page);

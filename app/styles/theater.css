@@ -230,6 +230,7 @@ body.theater-open {
 }
 
 .theater-lyrics {
+  animation: fade-in 200ms ease-out;
   margin: 0;
   padding: 0;
   list-style: none;

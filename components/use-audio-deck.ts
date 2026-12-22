@@ -265,9 +265,13 @@ export function useAudioDeck({
     return here && next && playingAnAlbum([here, next], 0) ? 0 : seconds;
   }
 
+  function fallingAsleep() {
+    return sleepFadeTimer.current !== null;
+  }
+
   function startCrossfade() {
     const audio = audioRef.current;
-    if (!audio || audio.paused || fading.current || !prepared.current) return;
+    if (fallingAsleep() || !audio || audio.paused || fading.current || !prepared.current) return;
     if (sleepRef.current?.kind === "song" || !Number.isFinite(lengthOf(audio))) return;
     const index = nextPosition(positionRef.current, orderRef.current.length, repeatRef.current);
     if (index === null || index === positionRef.current) return;
@@ -280,7 +284,7 @@ export function useAudioDeck({
   function finishEarly(id: number) {
     earlyTimer.current = null;
     const audio = audioRef.current;
-    if (id !== playing.current || !audio || audio.paused) {
+    if (id !== playing.current || !audio || audio.paused || fallingAsleep()) {
       early.current = null;
       return;
     }
@@ -294,7 +298,7 @@ export function useAudioDeck({
 
   function startNextOnTime() {
     const audio = audioRef.current;
-    if (!audio || audio.paused || !prepared.current || repeatRef.current === "one") return;
+    if (fallingAsleep() || !audio || audio.paused || !prepared.current || repeatRef.current === "one") return;
     if (sleepRef.current?.kind === "song") return;
     if (!Number.isFinite(lengthOf(audio)) || audio.playbackRate <= 0) return;
     const left = (lengthOf(audio) - audio.currentTime) / audio.playbackRate;
@@ -312,9 +316,12 @@ export function useAudioDeck({
     const audio = audioRef.current;
     callbacksRef.current.onClearSleep();
     if (!audio || audio.paused) return;
+    const level = audio.volume;
+    stopCrossfade();
     const from = audio.volume;
-    let step = 0;
     audio.dataset.fading = "1";
+    audio.volume = level;
+    let step = 0;
     const timer = setInterval(() => {
       step++;
       if (audio !== audioRef.current || audio.paused || step >= FADE_STEPS) {
@@ -325,7 +332,7 @@ export function useAudioDeck({
         audio.volume = from;
         return;
       }
-      audio.volume = from * (1 - step / FADE_STEPS);
+      audio.volume = level * (1 - step / FADE_STEPS);
     }, FADE_OUT_MS / FADE_STEPS);
     sleepFadeTimer.current = { timer, audio, from };
   }
@@ -389,6 +396,7 @@ export function useAudioDeck({
     finishEarly,
     startNextOnTime,
     fallAsleep,
+    fallingAsleep,
     watchLoading,
     scheduleSkip,
   };
