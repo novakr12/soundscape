@@ -337,30 +337,87 @@ export async function checkFullSong(userId: string, trackId: string, now = Date.
 
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
+const OPUS_BIT_RATES = ["160", "128"];
+const WORTH_CONVERTING = 1.5;
+const CONVERT_WITHIN_MS = 60_000;
+
+export function opusBitRate(address: string): number | null {
+  const wanted = new URL(address).searchParams.get("bitrate");
+  return wanted && OPUS_BIT_RATES.includes(wanted) ? Number(wanted) : null;
+}
+
+export function wantsLive(address: string) {
+  return new URL(address).searchParams.get("live") === "1";
+}
+
+async function openSong(
+  server: Navidrome,
+  songId: string,
+  params: [string, string][],
+  range: string | null,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const waiting = new AbortController();
+  const timer = setTimeout(() => waiting.abort(), 10_000);
+  const stop = signal ? AbortSignal.any([waiting.signal, signal]) : waiting.signal;
+  try {
+    return await ask(endpoint(server, "stream", [["id", songId], ...params]), {
+      headers: range ? { range } : {},
+      signal: stop,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function openOpus(
+  server: Navidrome,
+  songId: string,
+  bitRate: number,
+  range: string | null,
+  signal?: AbortSignal,
+  live = false,
+): Promise<Response | null> {
+  const { song } = await call<{ song?: { bitRate?: number } }>(server, "getSong", [["id", songId]]);
+  if (!((song?.bitRate ?? 0) >= bitRate * WORTH_CONVERTING)) return null;
+  const params: [string, string][] = [
+    ["format", "opus"],
+    ["maxBitRate", String(bitRate)],
+  ];
+  const isReady = (response: Response) => response.headers.get("accept-ranges") !== "none";
+  const isOpus = (response: Response) =>
+    response.status === 416 || (response.ok && /ogg|opus/.test(response.headers.get("content-type") ?? ""));
+  const first = await openSong(server, songId, params, range, signal);
+  if (isOpus(first) && isReady(first)) return first;
+  if (!isOpus(first)) {
+    await first.body?.cancel();
+    return null;
+  }
+  if (live && (!range || range === "bytes=0-")) return first;
+  await first.body?.pipeTo(new WritableStream(), { signal: AbortSignal.timeout(CONVERT_WITHIN_MS) });
+  const converted = await openSong(server, songId, params, range, signal);
+  if (isOpus(converted) && isReady(converted)) return converted;
+  await converted.body?.cancel();
+  throw new NavidromeError("Navidrome couldn't convert that song.");
+}
+
 export async function streamSong(
   server: Navidrome,
   songId: string,
   range: string | null,
   signal?: AbortSignal,
+  bitRate: number | null = null,
+  live = false,
 ): Promise<Response> {
   if (!isSongId(songId)) return Response.json({ error: "Unknown song." }, { status: 404 });
   if (signal?.aborted) return new Response(null, { status: 499 });
-  const waiting = new AbortController();
-  const timer = setTimeout(() => waiting.abort(), 10_000);
-  const stop = signal ? AbortSignal.any([waiting.signal, signal]) : waiting.signal;
   let upstream: Response;
   try {
-    upstream = await ask(
-      endpoint(server, "stream", [
-        ["id", songId],
-        ["format", "raw"],
-      ]),
-      { headers: range ? { range } : {}, signal: stop },
-    );
+    upstream =
+      (bitRate && (await openOpus(server, songId, bitRate, range, signal, live))) ||
+      (await openSong(server, songId, [["format", "raw"]], range, signal));
   } catch {
     return Response.json({ error: "Navidrome is unreachable." }, { status: 502 });
-  } finally {
-    clearTimeout(timer);
   }
   const type = upstream.headers.get("content-type") ?? "";
   if (!upstream.ok || !isPlayableType(type)) {

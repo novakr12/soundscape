@@ -11,7 +11,7 @@ Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundsca
 ## Features
 
 - **Tracking & stats**: live plays, charts, leaderboards, friends, new-release radar, yearly recaps, and Last.fm import/scrobbling.
-- **Player**: Navidrome / OpenSubsonic full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer.
+- **Player**: Navidrome / OpenSubsonic full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer. The Android app can ask for smaller Opus copies on mobile data or for downloads (needs `ffmpeg` on the Navidrome server, which its Docker image includes).
 - **Now Playing & lyrics**: full-screen theater view with ambient cover tint, synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)), quick finder, and light/dark themes.
 - **Queue & radio**: drag-and-drop queue reordering, save queue as a Navidrome playlist, and song/artist radio.
 - **Devices & listening parties**: remote playback and queue handoff across browsers, Desktop, and Android, plus synced listening parties.
@@ -58,6 +58,7 @@ In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` i
 | `COMPOSE_PROFILES` | Set to `navidrome` to run the optional bundled Navidrome container |
 | `MUSIC_DIR` | Host music folder mounted read-only into bundled Navidrome (default `./music`) |
 | `NAVIDROME_PORT` | Host port for bundled Navidrome (default `4533`) |
+| `ND_TRANSCODINGCACHESIZE` | Disk space bundled Navidrome uses to keep converted Opus songs (default `2GB`) |
 
 ## Commands
 

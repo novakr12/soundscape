@@ -12,6 +12,7 @@ import {
   readAndroidPush,
   readAppPush,
   scrobblingStatus,
+  soundQualityLabel,
   waitingStatus,
 } from "../lib/app-settings";
 
@@ -198,6 +199,26 @@ describe("readAndroidPush", () => {
     assert.equal(pushed?.settings.discord_known, false);
     assert.equal(pushed?.settings.discord, false);
     assert.equal(pushed?.settings.discord_app_id, null);
+    assert.equal(pushed?.settings.mobile_quality, null);
+    assert.equal(pushed?.settings.download_quality, null);
+  });
+
+  it("reads the sound quality choices", () => {
+    const pushed = readAndroidPush({
+      settings: { ...android, mobile_quality: 160, download_quality: 0 },
+      error: null,
+    });
+    assert.equal(pushed?.settings.mobile_quality, 160);
+    assert.equal(pushed?.settings.download_quality, 0);
+    const unknown = readAndroidPush({
+      settings: { ...android, mobile_quality: 96, download_quality: "160" },
+      error: null,
+    });
+    assert.equal(unknown?.settings.mobile_quality, null);
+    assert.equal(unknown?.settings.download_quality, null);
+    assert.equal(soundQualityLabel(0), "Original");
+    assert.equal(soundQualityLabel(160), "High (Opus 160)");
+    assert.equal(soundQualityLabel(128), "Data saver (Opus 128)");
   });
 
   it("reads the recap, streak, update and Discord switches from newer apps", () => {

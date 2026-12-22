@@ -52,6 +52,7 @@ services:
     environment:
       ND_SCANSCHEDULE: ${ND_SCANSCHEDULE:-1h}
       ND_LOGLEVEL: ${ND_LOGLEVEL:-info}
+      ND_TRANSCODINGCACHESIZE: ${ND_TRANSCODINGCACHESIZE:-2GB}
       ND_LISTENBRAINZ_BASEURL: ${ND_LISTENBRAINZ_BASEURL:-http://app:3000/1/}
     depends_on:
       - app

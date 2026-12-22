@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkFullSong, findFullSong } from "@/lib/navidrome";
+import { checkFullSong, findFullSong, opusBitRate, wantsLive } from "@/lib/navidrome";
 import { redirectTo } from "@/lib/relative-redirect";
 import { routeParam } from "@/lib/route-param";
 import { sessionOrTokenUser } from "@/lib/token-auth";
@@ -31,8 +31,9 @@ export async function GET(request: Request, { params }: Context) {
     return NextResponse.json({ ...check, ...(resolvedAlbum ?? {}), ...(cover ? { cover } : {}) }, { headers: noStore });
   }
   const songId = await findFullSong(userId, trackId);
+  const bitRate = opusBitRate(request.url);
   const target = songId
-    ? `/api/full-song/${encodeURIComponent(songId)}`
+    ? `/api/full-song/${encodeURIComponent(songId)}${bitRate ? `?bitrate=${bitRate}${wantsLive(request.url) ? "&live=1" : ""}` : ""}`
     : `/api/preview/${encodeURIComponent(trackId)}`;
   return redirectTo(target, noStore);
 }

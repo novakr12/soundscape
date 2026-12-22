@@ -5,7 +5,10 @@ import {
   type AndroidCommand,
   type AndroidOption,
   type AndroidPush,
+  type AndroidQuality,
   checkAppUpdateFallback,
+  SOUND_QUALITIES,
+  soundQualityLabel,
   type UpdateStatus,
 } from "@/lib/app-settings";
 
@@ -13,6 +16,29 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   return (
     <label className="app-toggle">
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /> {label}
+    </label>
+  );
+}
+
+function QualitySelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="setting-select">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(Number(event.target.value))}>
+        {SOUND_QUALITIES.map((bitRate) => (
+          <option key={bitRate} value={bitRate}>
+            {soundQualityLabel(bitRate)}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }
@@ -26,7 +52,7 @@ export default function AndroidSettings({
   pushed: AndroidPush;
   message: string | null;
   send: (command: AndroidCommand) => void;
-  change: (name: AndroidOption, value: boolean) => void;
+  change: (values: Partial<AndroidPush["settings"]>) => void;
 }) {
   const settings = pushed.settings;
   const [discordId, setDiscordId] = useState(settings.discord_app_id ?? "");
@@ -42,7 +68,12 @@ export default function AndroidSettings({
 
   const option = (name: AndroidOption) => (value: boolean) => {
     send({ do: "option", name, value });
-    change(name, value);
+    change({ [name]: value });
+  };
+
+  const quality = (name: AndroidQuality) => (value: number) => {
+    send({ do: "quality", name, value });
+    change({ [name]: value });
   };
 
   const effectiveUpdate = settings.update ?? (settings.update_check_known ? null : fallbackUpdate.update);
@@ -141,6 +172,16 @@ export default function AndroidSettings({
         checked={settings.background_playback}
         onChange={option("background_playback")}
       />
+      {settings.mobile_quality !== null && (
+        <>
+          <QualitySelect
+            label="Quality on mobile data"
+            value={settings.mobile_quality}
+            onChange={quality("mobile_quality")}
+          />
+          <p className="muted">Wi-Fi always plays the original. Songs that are already small stay as they are.</p>
+        </>
+      )}
       {!settings.connected && <p className="muted">Connect the app first.</p>}
 
       <h2>Downloads</h2>
@@ -155,6 +196,13 @@ export default function AndroidSettings({
         checked={settings.downloads_wifi_only}
         onChange={option("downloads_wifi_only")}
       />
+      {settings.download_quality !== null && (
+        <QualitySelect
+          label="Quality of new downloads"
+          value={settings.download_quality}
+          onChange={quality("download_quality")}
+        />
+      )}
 
       <h2>Notifications</h2>
       <Toggle

@@ -10,6 +10,7 @@ import {
   findFullSong,
   forgetFullSongs,
   getNavidrome,
+  opusBitRate,
   saveNavidrome,
   streamSong,
 } from "../../lib/navidrome";
@@ -24,6 +25,8 @@ const collabArtist = `${user.artist} • Featured`;
 const albumArtist = `${user.artist} Showcase`;
 const albumName = `Lyfë Showcase ${user.run}`;
 const audio = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
+const opus = Buffer.from(Array.from({ length: 400 }, (_, index) => (index * 7) % 256));
+const converted: string[] = [];
 const library = [
   { id: "song-1", title: "Owned Song", artist: user.artist },
   { id: "song-collab", title: "Flawlëss (feat. Featured)", artist: user.artist },
@@ -77,8 +80,25 @@ function fakeNavidrome() {
       }
       return response.end(subsonic({ album }));
     }
+    if (method === "getSong") {
+      const bitRate = params.get("id") === "small-song" ? 192 : 320;
+      return response.end(subsonic({ song: { id: params.get("id"), bitRate } }));
+    }
+    if (method === "stream" && params.get("format") === "opus") {
+      converted.push(`${params.get("id")} ${params.get("maxBitRate")}`);
+      response.setHeader("content-type", "audio/ogg");
+      if (converted.length === 1 || params.get("id") === "broken-song") {
+        response.setHeader("accept-ranges", "none");
+        return response.end(opus);
+      }
+      const start = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? "")?.[1] ?? 0);
+      response.setHeader("accept-ranges", "bytes");
+      response.setHeader("content-range", `bytes ${start}-${opus.length - 1}/${opus.length}`);
+      response.statusCode = 206;
+      return response.end(opus.subarray(start));
+    }
     if (method === "stream") {
-      if (params.get("id") !== "song-1") {
+      if (params.get("id") !== "song-1" && params.get("id") !== "small-song") {
         response.setHeader("content-type", "application/json");
         return response.end(JSON.stringify({ "subsonic-response": { status: "failed", error: { code: 70 } } }));
       }
@@ -187,6 +207,41 @@ describe("Full songs from Navidrome", () => {
     assert.equal(part.status, 206);
     assert.equal(part.headers.get("content-range"), "bytes 100-199/1000");
     assert.deepEqual(Buffer.from(await part.arrayBuffer()), audio.subarray(100, 200));
+  });
+
+  it("converts big songs to Opus and waits until they can be skipped through", async () => {
+    const navidrome = (await getNavidrome(user.userId))!;
+    converted.length = 0;
+    const first = await streamSong(navidrome, "song-1", "bytes=0-", undefined, 160);
+    assert.equal(first.status, 206);
+    assert.equal(first.headers.get("content-type"), "audio/ogg");
+    assert.equal(first.headers.get("accept-ranges"), "bytes");
+    assert.deepEqual(Buffer.from(await first.arrayBuffer()), opus);
+    assert.deepEqual(converted, ["song-1 160", "song-1 160"]);
+
+    converted.length = 0;
+    const live = await streamSong(navidrome, "song-1", "bytes=0-", undefined, 160, true);
+    assert.equal(live.status, 200);
+    assert.equal(live.headers.get("accept-ranges"), "none");
+    assert.deepEqual(Buffer.from(await live.arrayBuffer()), opus);
+    assert.deepEqual(converted, ["song-1 160"]);
+    converted.push("song-1 160");
+
+    const later = await streamSong(navidrome, "song-1", "bytes=100-", undefined, 160);
+    assert.deepEqual(Buffer.from(await later.arrayBuffer()), opus.subarray(100));
+
+    const small = await streamSong(navidrome, "small-song", null, undefined, 160);
+    assert.equal(small.headers.get("content-type"), "audio/mpeg");
+    assert.deepEqual(Buffer.from(await small.arrayBuffer()), audio);
+    assert.equal(converted.length, 3);
+
+    assert.equal((await streamSong(navidrome, "broken-song", "bytes=100-", undefined, 160)).status, 502);
+  });
+
+  it("takes only the bitrates it knows", () => {
+    assert.equal(opusBitRate("http://localhost/api/full-song/1?bitrate=128"), 128);
+    assert.equal(opusBitRate("http://localhost/api/full-song/1?bitrate=64"), null);
+    assert.equal(opusBitRate("http://localhost/api/full-song/1"), null);
   });
 
   it("refuses odd song ids and songs Navidrome can't play", async () => {

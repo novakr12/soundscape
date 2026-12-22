@@ -176,8 +176,8 @@ export default function AppSettings() {
             );
           }
         }}
-        change={(name, value) =>
-          setAndroid((before) => before && { ...before, settings: { ...before.settings, [name]: value } })
+        change={(values) =>
+          setAndroid((before) => before && { ...before, settings: { ...before.settings, ...values } })
         }
       />
     );

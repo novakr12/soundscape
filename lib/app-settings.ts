@@ -188,12 +188,28 @@ export const ANDROID_OPTIONS = [
 
 export type AndroidOption = (typeof ANDROID_OPTIONS)[number];
 
+export const SOUND_QUALITIES = [0, 160, 128] as const;
+
+export function soundQualityLabel(bitRate: number) {
+  if (bitRate === 0) return "Original";
+  if (bitRate === 160) return "High (Opus 160)";
+  return `Data saver (Opus ${bitRate})`;
+}
+
+function soundQuality(value: unknown) {
+  return typeof value === "number" && (SOUND_QUALITIES as readonly number[]).includes(value) ? value : null;
+}
+
+export type AndroidQuality = "mobile_quality" | "download_quality";
+
 export type AndroidSettings = Record<AndroidOption, boolean> & {
   version: string;
   connected: boolean;
   user: string | null;
   notifications_allowed: boolean;
   downloads: string | null;
+  mobile_quality: number | null;
+  download_quality: number | null;
   update: string | null;
   update_status: UpdateStatus | null;
   update_check_known: boolean;
@@ -206,6 +222,7 @@ export type AndroidPush = { settings: AndroidSettings; error: string | null };
 
 export type AndroidCommand =
   | { do: "option"; name: AndroidOption; value: boolean }
+  | { do: "quality"; name: AndroidQuality; value: number }
   | { do: "discord-app"; id: string }
   | { do: "connect" }
   | { do: "disconnect" }
@@ -231,6 +248,8 @@ export function readAndroidPush(value: unknown): AndroidPush | null {
       notifications_allowed: raw.notifications_allowed === true,
       downloads_wifi_only: raw.downloads_wifi_only === true,
       downloads: text(raw.downloads),
+      mobile_quality: soundQuality(raw.mobile_quality),
+      download_quality: soundQuality(raw.download_quality),
       weekly_recap: raw.weekly_recap !== false,
       streak_reminder: raw.streak_reminder === true,
       update_notice: raw.update_notice !== false,
