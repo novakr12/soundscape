@@ -10,14 +10,10 @@ export function logoSvg({ tile = true, id = "logo", start = "#05B851", end = "#0
       <stop offset="0%" stop-color="${start}"/>
       <stop offset="100%" stop-color="${end}"/>
     </linearGradient>
-    <filter id="${id}-glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="2.5" result="blur"/>
-      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
-    </filter>
   </defs>
   ${tile ? `<rect width="70" height="70" rx="16.5" fill="#0A0E14"/>` : `<rect width="70" height="70" fill="#0A0E14"/>`}
   <path class="logo-area" d="${LOGO_AREA}" fill="url(#${id}-green)" opacity="0.25"/>
-  <path class="logo-line" d="${LOGO_LINE}" pathLength="1" stroke="url(#${id}-green)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none" filter="url(#${id}-glow)"/>
+  <path class="logo-line" d="${LOGO_LINE}" pathLength="1" stroke="url(#${id}-green)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   <circle class="logo-dot" cx="51" cy="22" r="3.5" fill="${end}"/>
 </svg>`;
 }
