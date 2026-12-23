@@ -122,6 +122,7 @@ main {
   align-items: flex-end;
   gap: 2px;
   height: 28px;
+  --dot-lift: 24px;
   flex: none;
   contain: layout style;
   isolation: isolate;

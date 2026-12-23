@@ -162,7 +162,7 @@ export function barTransform(style: VisualizerStyle, level: number) {
   const value = Number.isFinite(level) ? Math.min(1, Math.max(REST, level)) : REST;
   if (style !== "dots") return `scaleY(${value})`;
   const lift = value - REST;
-  return `translateY(${(-lift * 24).toFixed(1)}px) scale(${(0.85 + lift * 0.5).toFixed(2)})`;
+  return `translateY(calc(var(--dot-lift) * ${(-lift).toFixed(3)})) scale(${(0.85 + lift * 0.5).toFixed(2)})`;
 }
 
 export function canTapAudio(

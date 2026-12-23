@@ -98,7 +98,7 @@ describe("visualizer", () => {
   it("moves dots, stretches the others and never passes on a bad number", () => {
     assert.equal(barTransform("bars", 0.5), "scaleY(0.5)");
     assert.equal(barTransform("wave", 4), "scaleY(1)");
-    assert.match(barTransform("dots", 1), /^translateY\(-20\.4px\)/);
+    assert.match(barTransform("dots", 1), /^translateY\(calc\(var\(--dot-lift\) \* -0\.850\)\)/);
     assert.equal(barTransform("bars", Number.NaN), `scaleY(${REST})`);
   });
 
