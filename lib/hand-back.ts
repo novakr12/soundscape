@@ -26,10 +26,7 @@ export function nudge(behind: number) {
 }
 
 export type HandBackStep =
-  | { kind: "jump"; to: number }
-  | { kind: "rate"; rate: number }
-  | { kind: "settle" }
-  | { kind: "done" };
+  { kind: "jump"; to: number } | { kind: "rate"; rate: number } | { kind: "settle" } | { kind: "done" };
 
 export function handBackStep({
   expected,

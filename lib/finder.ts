@@ -429,8 +429,7 @@ export function partitionFinderAlbums(
 }
 
 export type PromotedFinderEntity =
-  | { kind: "artist"; artist: ArtistResult; score: number }
-  | { kind: "album"; album: AlbumResult; score: number };
+  { kind: "artist"; artist: ArtistResult; score: number } | { kind: "album"; album: AlbumResult; score: number };
 
 /** Ranks promoted artists and albums together before songs, breaking ties toward artists. */
 export function rankPromotedFinderEntities(
