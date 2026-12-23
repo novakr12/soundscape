@@ -268,13 +268,11 @@ export function PlayerVisualizer({
   audio,
   playing = false,
   className,
-  dotLift = 14,
   paused = false,
 }: {
   audio?: RefObject<HTMLAudioElement | null>;
   playing?: boolean;
   className?: string;
-  dotLift?: number;
   paused?: boolean;
 }) {
   const [options, setOptions] = useState<PlayerOptions>(DEFAULT_OPTIONS);
@@ -316,7 +314,7 @@ export function PlayerVisualizer({
     const draw = (now: number) => {
       const moving = glide(shownLevels, target, last ? Math.min(now - last, 100) : 16, options.visualizerBounce);
       bars.forEach((bar, at) => {
-        bar.style.transform = barTransform(options.visualizerStyle, shownLevels[at], dotLift);
+        bar.style.transform = barTransform(options.visualizerStyle, shownLevels[at]);
       });
       last = now;
       frame = moving ? requestAnimationFrame(draw) : 0;
@@ -332,7 +330,7 @@ export function PlayerVisualizer({
       cancelAnimationFrame(frame);
       for (const bar of bars) bar.style.transform = "";
     };
-  }, [shown, active, still, element, options, dotLift]);
+  }, [shown, active, still, element, options]);
 
   if (!shown) return null;
   return (

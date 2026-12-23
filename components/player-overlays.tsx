@@ -250,9 +250,7 @@ export function PlayerOverlays({
           showLyrics={theaterLyrics}
           onToggleLyrics={toggleTheaterLyrics}
           canLove={username !== null}
-          visualizer={
-            <PlayerVisualizer audio={audioRef} paused={!showTheater} className="theater-visualizer" dotLift={24} />
-          }
+          visualizer={<PlayerVisualizer audio={audioRef} paused={!showTheater} className="theater-visualizer" />}
           seek={
             <SeekBar
               audio={audioRef}

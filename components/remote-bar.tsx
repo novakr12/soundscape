@@ -440,7 +440,6 @@ export default function RemoteBar({
                 playing={shown.playing && !shown.loading}
                 paused={!showTheater}
                 className="theater-visualizer"
-                dotLift={24}
               />
             ) : undefined
           }

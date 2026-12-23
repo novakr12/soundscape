@@ -58,7 +58,8 @@ function offsetMs(date: Date) {
 export function startOfDay(day: string) {
   const [year, month, date] = day.split("-").map(Number);
   const utcMidnight = Date.UTC(year, month - 1, date);
-  return new Date(utcMidnight - offsetMs(new Date(utcMidnight)));
+  const guess = utcMidnight - offsetMs(new Date(utcMidnight));
+  return new Date(utcMidnight - offsetMs(new Date(guess)));
 }
 
 export function nextMidnight(now: Date) {

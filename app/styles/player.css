@@ -121,7 +121,7 @@ main {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
-  height: 18px;
+  height: 28px;
   flex: none;
   contain: layout style;
   isolation: isolate;
@@ -145,7 +145,7 @@ main {
 
 .player-visualizer[data-style="wave"] {
   align-items: center;
-  height: 24px;
+  height: 36px;
 }
 
 .player-visualizer[data-style="wave"] .visualizer-bar {
