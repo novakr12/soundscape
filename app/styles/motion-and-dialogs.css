@@ -68,6 +68,7 @@ body.page-hidden .equalizer span {
 }
 
 button, header nav a, .account a {
+  box-shadow: 0 0 0 1px transparent;
   transition:
     background-color 0.15s,
     color 0.15s,
