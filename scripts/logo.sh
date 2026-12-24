@@ -162,15 +162,18 @@ frames() {
 }
 
 show() {
-  local time
+  local time status=
   if [ "$SECONDS" != "$second" ] || ! read -r step <"$work/step" || [ "$step" != "$shown" ]; then
     second=$SECONDS shown=$step
+    if [ -f "$work/status" ]; then read -r status <"$work/status"; fi
     printf -v time '%d:%02d' $((SECONDS / 60)) $((SECONDS % 60))
     label=$'\r\033[4B\033[35C\033[1mSound'"$tint"$'scape\033[0m\r\033[B\033[35C\033[2m──────────\033[0m'
     label+=$'\r\033[B\033[35C'"$tint"$'Version\033[0m  '"$version"
     label+=$'\r\033[B\033[35C'"$tint"$'Commit\033[0m   '"$commit"
     label+=$'\r\033[B\033[35C'"$tint"$'Step\033[0m     '"$step"$'\033[K'
-    label+=$'\r\033[B\033[35C'"$tint"$'Time\033[0m     '"$time"$'\r\033[9A'
+    label+=$'\r\033[B\033[35C'"$tint"$'Time\033[0m     '"$time"
+    if [ -n "$status" ]; then label+=$'\r\033[B\033[35C'"$tint"$'Status\033[0m   '"$status"$'\033[A'; fi
+    label+=$'\r\033[9A'
   fi
   printf '\033[?2026h%s\033[12A%s\033[?2026l' "$1" "$label"
   local now=${EPOCHREALTIME/[.,]/}
@@ -183,22 +186,22 @@ show() {
 }
 
 paint() {
-  local color=$1 deep=$2 ending= second=-1 step= shown= label= loop=() at=0 frame due=0 never next tint version commit
-  trap 'ending=1' TERM
+  local color=$1 deep=$2 second=-1 step= shown= label= loop=() at=0 frame due=0 never next tint version commit
   exec {never}<> <(:)
   tint=$'\033[38;2;'"$((color >> 16));$((color >> 8 & 255));$((color & 255))m"
   if [ "$deep" = 0 ]; then tint=$'\033[1m'; fi
   version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)
-  commit=$(git log -1 --format=%h)
+  commit=$(git log -1 --format='%h %s')
+  commit=${commit:0:$(($(tput cols) - 45))}
   exec {next}< <(frames loop 0 300 "$color" "$deep")
-  while [ -z "$ending" ] && IFS= read -r frame; do show "$frame"; done < <(frames intro 0 300 "$color" "$deep")
-  while [ -z "$ending" ] && IFS= read -r frame; do
+  while [ ! -e "$work/end" ] && IFS= read -r frame; do show "$frame"; done < <(frames intro 0 300 "$color" "$deep")
+  while [ ! -e "$work/end" ] && IFS= read -r frame; do
     loop+=("$frame")
     show "$frame"
   done <&"$next"
   exec {next}<&-
   at=${#loop[@]}
-  while [ -z "$ending" ] && kill -0 "$$" 2>/dev/null; do
+  while [ ! -e "$work/end" ] && kill -0 "$$" 2>/dev/null; do
     show "${loop[at % 300]}"
     at=$((at + 1))
   done
@@ -222,7 +225,11 @@ start_logo() {
 stop_logo() {
   local status=$?
   if [ -z "$painter" ]; then return; fi
-  kill "$painter" 2>/dev/null || true
+  if [ -n "${1:-}" ]; then
+    echo "$1" >"$work/status"
+    say Done
+  fi
+  : >"$work/end"
   wait "$painter" 2>/dev/null || true
   painter=
   exec >&3 2>&4

@@ -24,8 +24,11 @@ say "Waiting for Soundscape to answer"
 for _ in $(seq 1 60); do
   if curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:3000/health; then
     docker image prune -f > /dev/null
-    stop_logo
-    echo "Soundscape is up to date and running ($(git log -1 --format='%h %s'))"
+    if [ -n "$painter" ]; then
+      stop_logo "Up to date and running"
+    else
+      echo "Soundscape is up to date and running ($(git log -1 --format='%h %s'))"
+    fi
     exit 0
   fi
   sleep 3
