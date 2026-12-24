@@ -27,6 +27,10 @@ export function slug(text: string) {
     .replace(/^-|-$/g, "");
 }
 
+function idPart(text: string) {
+  return slug(text) || text.trim().toLowerCase();
+}
+
 function withoutTrailingLabels(title: string) {
   let current = title;
   for (;;) {
@@ -50,7 +54,11 @@ export function songArtist(artist: string) {
 }
 
 export function artistIdFor(artist: string) {
-  return slug(songArtist(artist));
+  return idPart(songArtist(artist));
+}
+
+export function titleIdFor(title: string) {
+  return idPart(songTitle(title));
 }
 
 export function albumIdFor(artist: string, album: string) {
@@ -78,7 +86,7 @@ export function isSongId(id: string) {
 }
 
 export function trackIdFor(artist: string, title: string) {
-  return `${slug(songArtist(artist))}-${slug(songTitle(title))}`;
+  return `${artistIdFor(artist)}-${titleIdFor(title)}`;
 }
 
 export function canonicalTrackKey(artist: string, title: string): string | null {

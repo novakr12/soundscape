@@ -18,7 +18,9 @@ import {
   nowPlayingLine,
   timeNow,
 } from "@/lib/devices";
+import { openLiveSource } from "@/lib/live-source";
 import { createPaced } from "@/lib/paced";
+import { songClock } from "@/lib/text";
 import { VOLUME_STEP } from "@/lib/volume";
 import { type PartyControls, PartySection } from "./listening-party";
 import { NextIcon, PauseIcon, PlayIcon, PreviousIcon } from "./player-icons";
@@ -83,7 +85,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     const kind = deviceKind(window as Window & { soundscapeDesktop?: unknown }, navigator.userAgent);
     const self = { id: deviceId(), name: givenDevice(appView()).name ?? deviceName(kind, navigator.userAgent), kind };
     let stopped = false;
-    let source: EventSource | null = null;
+    let live: ReturnType<typeof openLiveSource> | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
 
@@ -156,7 +158,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     };
     const stop = () => {
       stopped = true;
-      source?.close();
+      live?.close();
       clearInterval(heartbeat);
       clearTimeout(timer);
       for (const name of MEDIA_EVENTS) document.removeEventListener(name, onMediaEvent, true);
@@ -174,27 +176,28 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       }
       setMe(self);
       report();
-      source = new EventSource("/api/devices/live");
-      source.addEventListener("open", () => {
-        take();
-        load();
-      });
-      source.addEventListener("device", (event) => {
-        const data = JSON.parse((event as MessageEvent).data) as { now: number; device: Device };
-        learnClock(data.now);
-        keep(data.device);
-      });
-      source.addEventListener("gone", (event) => {
-        const { id } = JSON.parse((event as MessageEvent).data) as { id: string };
-        setDevices((before) => {
-          const after = new Map(before);
-          after.delete(id);
-          return after;
+      live = openLiveSource("/api/devices/live", (source) => {
+        source.addEventListener("open", () => {
+          take();
+          load();
         });
-      });
-      source.addEventListener("command", (event) => {
-        const { to } = JSON.parse((event as MessageEvent).data) as { to: string };
-        if (to === self.id) take();
+        source.addEventListener("device", (event) => {
+          const data = JSON.parse((event as MessageEvent).data) as { now: number; device: Device };
+          learnClock(data.now);
+          keep(data.device);
+        });
+        source.addEventListener("gone", (event) => {
+          const { id } = JSON.parse((event as MessageEvent).data) as { id: string };
+          setDevices((before) => {
+            const after = new Map(before);
+            after.delete(id);
+            return after;
+          });
+        });
+        source.addEventListener("command", (event) => {
+          const { to } = JSON.parse((event as MessageEvent).data) as { to: string };
+          if (to === self.id) take();
+        });
       });
       heartbeat = setInterval(report, DEVICE_HEARTBEAT_MS);
       for (const name of MEDIA_EVENTS) document.addEventListener(name, onMediaEvent, true);
@@ -237,11 +240,6 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     send,
     report: () => reportRef.current(),
   };
-}
-
-export function clock(seconds: number) {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 export function KindIcon({ kind }: { kind: DeviceKind }) {
@@ -411,7 +409,7 @@ function RemoteDevice({
           </div>
           {state.duration && (
             <div className="device-seek">
-              <span className="muted">{clock(time)}</span>
+              <span className="muted">{songClock(time)}</span>
               <input
                 type="range"
                 min={0}
@@ -431,7 +429,7 @@ function RemoteDevice({
                   seekLater(value);
                 }}
               />
-              <span className="muted">{clock(state.duration)}</span>
+              <span className="muted">{songClock(state.duration)}</span>
             </div>
           )}
         </>

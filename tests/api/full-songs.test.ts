@@ -81,6 +81,10 @@ function fakeNavidrome() {
       return response.end(subsonic({ album }));
     }
     if (method === "getSong") {
+      if (params.get("id") === "song-9") {
+        response.setHeader("content-type", "application/json");
+        return response.end(JSON.stringify({ "subsonic-response": { status: "failed", error: { code: 70 } } }));
+      }
       const bitRate = params.get("id") === "small-song" ? 192 : 320;
       return response.end(subsonic({ song: { id: params.get("id"), bitRate } }));
     }
@@ -235,7 +239,7 @@ describe("Full songs from Navidrome", () => {
     assert.deepEqual(Buffer.from(await small.arrayBuffer()), audio);
     assert.equal(converted.length, 3);
 
-    assert.equal((await streamSong(navidrome, "broken-song", "bytes=100-", undefined, 160)).status, 502);
+    assert.equal((await streamSong(navidrome, "broken-song", "bytes=100-", undefined, 160)).status, 404);
   });
 
   it("takes only the bitrates it knows", () => {
@@ -248,6 +252,11 @@ describe("Full songs from Navidrome", () => {
     const navidrome = (await getNavidrome(user.userId))!;
     assert.equal((await streamSong(navidrome, "../../rest/ping", null)).status, 404);
     assert.equal((await streamSong(navidrome, "song-9", null)).status, 404);
+    assert.equal((await streamSong(navidrome, "song-9", null, undefined, 160)).status, 404);
     assert.equal((await streamSong({ ...navidrome, url: "http://127.0.0.1:9" }, "song-1", null)).status, 502);
+    assert.equal(
+      (await streamSong({ ...navidrome, url: "http://127.0.0.1:9" }, "song-1", null, undefined, 160)).status,
+      502,
+    );
   });
 });

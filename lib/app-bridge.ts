@@ -1,14 +1,5 @@
-import {
-  type Device,
-  type DeviceCommand,
-  type HandedTrack,
-  MOST_HANDED_TRACKS,
-  readDeviceReport,
-  readDeviceState,
-  readHandedTrack,
-  timeNow,
-} from "./devices";
-import { type Gain, gainLevel, playingAnAlbum } from "./levelling";
+import { type Device, type DeviceCommand, readDeviceReport, readDeviceState, timeNow } from "./devices";
+import { type Gain, levelAt } from "./levelling";
 
 export type BridgeTrackInput = {
   trackId: string;
@@ -40,14 +31,6 @@ export type BridgeTrack = {
 
 export type BridgeCommand = "play" | "pause" | "toggle" | "next" | "previous" | "seek";
 
-export type HandBack = {
-  position: number;
-  time: number;
-  playing: boolean;
-  tracks: HandedTrack[] | null;
-  at: number | null;
-};
-
 export const BRIDGE_VERSION = 1;
 
 export const BRIDGE_EVENTS = {
@@ -71,7 +54,6 @@ export type SoundscapePlayerBridge = {
   native: boolean;
   state: () => unknown;
   command: (name: unknown, value?: unknown) => boolean;
-  handBack: (value: unknown) => boolean;
   closeOverlay: () => boolean;
 };
 
@@ -122,31 +104,8 @@ export function bridgeTracks(inPlayOrder: BridgeTrackInput[], levelling: boolean
     ...(track.trackNumber ? { trackNumber: track.trackNumber } : {}),
     cover: track.cover ?? null,
     duration: typeof track.duration === "number" && track.duration > 0 ? track.duration : null,
-    level: levelling ? gainLevel(track.gain, playingAnAlbum(inPlayOrder, at)) : 1,
+    level: levelAt(inPlayOrder, at, levelling),
   }));
-}
-
-export function readHandBack(value: unknown, length: number): HandBack | null {
-  if (typeof value !== "object" || value === null) return null;
-  const raw = value as Record<string, unknown>;
-  const position = raw.position;
-  const time = raw.time;
-  const tracks = Array.isArray(raw.tracks)
-    ? raw.tracks
-        .slice(0, MOST_HANDED_TRACKS)
-        .map(readHandedTrack)
-        .filter((track): track is HandedTrack => track !== null)
-    : null;
-  if (tracks !== null && tracks.length === 0) return null;
-  const size = tracks?.length ?? length;
-  if (typeof position !== "number" || !Number.isInteger(position) || position < 0 || position >= size) return null;
-  return {
-    position,
-    time: typeof time === "number" && Number.isFinite(time) && time > 0 ? time : 0,
-    playing: raw.playing === true,
-    tracks,
-    at: typeof raw.at === "number" && Number.isFinite(raw.at) && raw.at > 0 ? raw.at : null,
-  };
 }
 
 export function readCommand(name: unknown): BridgeCommand | null {

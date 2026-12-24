@@ -6,7 +6,7 @@
 
 A self-hosted music tracker and player for Navidrome, OpenSubsonic servers (such as Gonic), Jellyfin, and any ListenBrainz-compatible player. Built with Next.js and PostgreSQL.
 
-Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundscape-desktop) · [Android](https://github.com/novakr12/soundscape-android)
+Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundscape-desktop) · [Android](https://github.com/novakr12/soundscape-android) (0.10 or newer)
 
 ## Features
 
@@ -48,13 +48,14 @@ In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` i
 
 | Variable | Description |
 |---|---|
-| `AUTH_SECRET` | Session signing secret (required in production) |
+| `AUTH_SECRET` | Encrypts the saved Navidrome, Jellyfin, ListenBrainz and Last.fm logins (required in production). Backups don't include it, so keep a copy and use the same value when you restore on another machine |
 | `SIGNUPS` | Account registration: `open` (default), `invite`, or `closed` |
 | `ADMIN_USERS` | Comma-separated admin usernames (enables Admin page and artist/song merge & rename) |
 | `LASTFM_API_KEY` | Last.fm API key for history import and scrobbling |
 | `LASTFM_SHARED_SECRET` | Last.fm shared secret for live scrobbling |
 | `PUSH_CONTACT` | `mailto:` contact address for web push services |
 | `APPLE_MUSIC_COUNTRY` | Two-letter Apple Music store code for previews (default `us`) |
+| `TIME_ZONE` | Time zone for days, streaks and months, such as `America/New_York` (default `Europe/Belgrade`) |
 | `COMPOSE_PROFILES` | Set to `navidrome` to run the optional bundled Navidrome container |
 | `MUSIC_DIR` | Host music folder mounted read-only into bundled Navidrome (default `./music`) |
 | `NAVIDROME_PORT` | Host port for bundled Navidrome (default `4533`) |
@@ -68,7 +69,7 @@ In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` i
 | `npm run lint` / `npm run format` / `npm run typecheck`                          | Biome lint/format and TypeScript check                 |
 | `npm run db:covers` / `db:albums` / `db:genres` / `db:photos` / `db:artist-info` | Backfill covers, albums, genres, photos, and bios      |
 | `npm run db:dedupe`                                                              | Find or remove duplicate plays (`--apply` to delete)   |
-| `scripts/update.sh`                                                              | Pull, rebuild, and restart production                  |
+| `scripts/update.sh`                                                              | Back up, pull, rebuild, and restart production         |
 | `scripts/backup.sh` / `scripts/restore.sh <file>`                                | Back up or restore data                                |
 
 In production, run `npm` commands inside the `tools` container:

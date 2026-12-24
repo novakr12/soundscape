@@ -43,6 +43,7 @@ body.theater-open {
   color: var(--fg);
   overflow: hidden;
   animation: theater-enter 180ms ease-out;
+  outline: none;
 }
 
 .theater[hidden] {
@@ -69,9 +70,7 @@ body.theater-open {
     animation: none;
   }
 
-  .theater-bg,
-  .theater-lyrics.synced li,
-  .theater-lyrics.synced li::before {
+  .theater-bg {
     transition: none;
   }
 }
@@ -218,6 +217,14 @@ body.theater-open {
 }
 
 .theater-lyrics-col {
+  --lyrics-gap: 0.7rem;
+  --lyrics-size: clamp(1.1rem, 1.8vw, 1.45rem);
+  --lyrics-height: 1.45;
+  --lyrics-pad-y: 0.3rem;
+  --lyrics-pad-x: 0.6rem;
+  --lyrics-radius: 8px;
+  --lyrics-glow: 11%;
+  --lyrics-weight: 700;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -229,80 +236,6 @@ body.theater-open {
   height: 100%;
   overflow-y: auto;
   padding: 1.5rem 0.75rem 3rem;
-}
-
-.theater-lyrics {
-  animation: fade-in 200ms ease-out;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-  font-size: clamp(1.1rem, 1.8vw, 1.45rem);
-  line-height: 1.45;
-}
-
-.theater-lyrics.synced li {
-  position: relative;
-  z-index: 0;
-  color: var(--muted);
-  padding: 0.3rem 0.6rem;
-  margin: 0 -0.6rem;
-  transition: color 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.theater-lyrics.synced li::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  background-color: color-mix(in srgb, var(--accent) 11%, transparent);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  z-index: -1;
-  transition:
-    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 320ms;
-}
-
-.theater-lyrics.synced li:hover:not(.current)::before {
-  background-color: color-mix(in srgb, var(--muted) 10%, transparent);
-  opacity: 1;
-  visibility: visible;
-  transition:
-    opacity 180ms ease-out,
-    visibility 0s;
-}
-
-.theater-lyrics li button {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.theater-lyrics.synced li.sung {
-  color: color-mix(in srgb, var(--muted) 45%, transparent);
-}
-
-.theater-lyrics.synced li.current {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.theater-lyrics.synced li.current::before {
-  opacity: 1;
-  visibility: visible;
-  transition:
-    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s;
 }
 
 .theater-dock {

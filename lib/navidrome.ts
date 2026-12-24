@@ -3,7 +3,7 @@ import { artistIdFor, artistParts, fold, isSongId, mainArtist, slug, songTitle }
 import { limitedAudioStream, readResponseBytes, request } from "./http";
 import { isPictureType, isPlayableType, withMediaSafety } from "./media-safety";
 import { sql } from "./postgres";
-import { decrypt, encrypt, serverUrl } from "./servers";
+import { encrypt, serverUrl, tryDecrypt } from "./servers";
 
 export { isSongId };
 
@@ -32,6 +32,8 @@ export type SubsonicSong = {
 };
 
 export class NavidromeError extends Error {}
+
+class NavidromeRefused extends NavidromeError {}
 
 function ask(url: string, init: Parameters<typeof request>[1] = {}) {
   return request(url, { ...init, redirect: "manual" });
@@ -92,16 +94,16 @@ export async function call<T extends object = object>(
   if (!result) throw new NavidromeError("That address did not answer like a Navidrome server.");
   if (result.status !== "ok") {
     const wrongLogin = result.error?.code === 40;
-    throw new NavidromeError(
-      wrongLogin ? "Navidrome did not accept that username and password." : "Navidrome refused the request.",
-    );
+    if (wrongLogin) throw new NavidromeError("Navidrome did not accept that username and password.");
+    throw new NavidromeRefused("Navidrome refused the request.");
   }
   return result;
 }
 
 export async function getNavidrome(userId: string): Promise<Navidrome | null> {
   const [row] = await sql`SELECT server_url, username, password FROM navidrome_settings WHERE user_id = ${userId}`;
-  return row ? { url: row.server_url, username: row.username, password: decrypt(row.password, "navidrome") } : null;
+  const password = row && tryDecrypt(row.password, "navidrome");
+  return password ? { url: row.server_url, username: row.username, password } : null;
 }
 
 export async function saveNavidrome(userId: string, url: string, username: string, password: string) {
@@ -112,6 +114,7 @@ export async function saveNavidrome(userId: string, url: string, username: strin
     VALUES (${userId}, ${server.url}, ${username}, ${encrypt(password, "navidrome")})
     ON CONFLICT (user_id) DO UPDATE SET server_url = excluded.server_url, username = excluded.username,
       password = excluded.password, created_at = now()`;
+  restingServers.delete(server.url);
   forgetFullSongs();
   return server;
 }
@@ -398,7 +401,7 @@ async function openOpus(
   const converted = await openSong(server, songId, params, range, signal);
   if (isOpus(converted) && isReady(converted)) return converted;
   await converted.body?.cancel();
-  throw new NavidromeError("Navidrome couldn't convert that song.");
+  throw new NavidromeRefused("Navidrome couldn't convert that song.");
 }
 
 export async function streamSong(
@@ -416,7 +419,8 @@ export async function streamSong(
     upstream =
       (bitRate && (await openOpus(server, songId, bitRate, range, signal, live))) ||
       (await openSong(server, songId, [["format", "raw"]], range, signal));
-  } catch {
+  } catch (error) {
+    if (error instanceof NavidromeRefused) return Response.json({ error: error.message }, { status: 404 });
     return Response.json({ error: "Navidrome is unreachable." }, { status: 502 });
   }
   const type = upstream.headers.get("content-type") ?? "";
@@ -437,21 +441,35 @@ export async function streamSong(
 
 export class NavidromeBusy extends NavidromeError {}
 
+class NavidromeSilent extends NavidromeBusy {
+  constructor(readonly timedOut: boolean) {
+    super("Navidrome didn't answer in time.");
+  }
+}
+
 export type CoverImage = { type: string; data: Buffer };
 
 const COVERS_AT_ONCE = 6;
+const ALL_COVERS_AT_ONCE = 24;
+const REST_MS = 60_000;
 const WAVEFORM_AT_ONCE = 3;
 const COVER_RETRY_MS = 500;
 type TurnGate = { active: number; waiting: (() => void)[] };
 const globalForCovers = globalThis as unknown as {
   soundscapeCoverGate?: TurnGate;
+  soundscapeCoverGates?: Map<string, TurnGate>;
+  soundscapeRestingServers?: Map<string, number>;
   soundscapeCoverRequests?: Map<string, Promise<CoverImage | null>>;
   soundscapeWaveformGate?: TurnGate;
 };
 globalForCovers.soundscapeCoverGate ??= { active: 0, waiting: [] };
+globalForCovers.soundscapeCoverGates ??= new Map();
+globalForCovers.soundscapeRestingServers ??= new Map();
 globalForCovers.soundscapeCoverRequests ??= new Map();
 globalForCovers.soundscapeWaveformGate ??= { active: 0, waiting: [] };
 const coverGate = globalForCovers.soundscapeCoverGate;
+const coverGates = globalForCovers.soundscapeCoverGates;
+const restingServers = globalForCovers.soundscapeRestingServers;
 const coverRequests = globalForCovers.soundscapeCoverRequests;
 const waveformGate = globalForCovers.soundscapeWaveformGate;
 
@@ -562,8 +580,8 @@ async function askForCover(server: Navidrome, coverArtId: string, size: number):
       ]),
       { timeoutMs: 10_000 },
     );
-  } catch {
-    throw new NavidromeBusy("Navidrome didn't answer in time.");
+  } catch (error) {
+    throw new NavidromeSilent(error instanceof Error && error.name === "TimeoutError");
   }
   if (response.status >= 500 || response.status === 429) {
     await response.body?.cancel().catch(() => {});
@@ -580,22 +598,48 @@ async function askForCover(server: Navidrome, coverArtId: string, size: number):
   return { type, data: bytes };
 }
 
+function isResting(url: string) {
+  const until = restingServers.get(url);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  restingServers.delete(url);
+  return false;
+}
+
+async function askTwiceForCover(server: Navidrome, coverArtId: string, size: number): Promise<CoverImage | null> {
+  for (let attempt = 1; ; attempt++) {
+    if (isResting(server.url)) throw new NavidromeBusy("Navidrome didn't answer a moment ago.");
+    try {
+      return await askForCover(server, coverArtId, size);
+    } catch (error) {
+      if (!(error instanceof NavidromeBusy)) throw error;
+      if (error instanceof NavidromeSilent && (error.timedOut || attempt > 1)) {
+        restingServers.set(server.url, Date.now() + REST_MS);
+      }
+      if (attempt > 1 || isResting(server.url)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, COVER_RETRY_MS));
+    }
+  }
+}
+
 export function fetchCoverArt(server: Navidrome, coverArtId: string, size = 300): Promise<CoverImage | null> {
   const key = `${server.url}\n${server.username}\n${coverArtId}\n${size}`;
   const pending = coverRequests.get(key);
   if (pending) return pending;
   const work = (async () => {
-    await takeTurn(coverGate, COVERS_AT_ONCE);
+    const serverGate = coverGates.get(server.url) ?? { active: 0, waiting: [] };
+    coverGates.set(server.url, serverGate);
+    await takeTurn(serverGate, COVERS_AT_ONCE);
     try {
+      await takeTurn(coverGate, ALL_COVERS_AT_ONCE);
       try {
-        return await askForCover(server, coverArtId, size);
-      } catch (error) {
-        if (!(error instanceof NavidromeBusy)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, COVER_RETRY_MS));
-        return await askForCover(server, coverArtId, size);
+        return await askTwiceForCover(server, coverArtId, size);
+      } finally {
+        endTurn(coverGate);
       }
     } finally {
-      endTurn(coverGate);
+      endTurn(serverGate);
+      if (serverGate.active === 0) coverGates.delete(server.url);
     }
   })();
   coverRequests.set(key, work);

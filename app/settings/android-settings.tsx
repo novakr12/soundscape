@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   type AndroidCommand,
   type AndroidOption,
@@ -12,13 +12,7 @@ import {
   type UpdateStatus,
 } from "@/lib/app-settings";
 
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="app-toggle">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /> {label}
-    </label>
-  );
-}
+import { DiscordForm, Toggle } from "./app-form";
 
 function QualitySelect({
   label,
@@ -55,16 +49,10 @@ export default function AndroidSettings({
   change: (values: Partial<AndroidPush["settings"]>) => void;
 }) {
   const settings = pushed.settings;
-  const [discordId, setDiscordId] = useState(settings.discord_app_id ?? "");
   const [fallbackUpdate, setFallbackUpdate] = useState<{ status: UpdateStatus | null; update: string | null }>({
     status: null,
     update: null,
   });
-  const typing = useRef(false);
-
-  useEffect(() => {
-    if (!typing.current) setDiscordId(settings.discord_app_id ?? "");
-  }, [settings.discord_app_id]);
 
   const option = (name: AndroidOption) => (value: boolean) => {
     send({ do: "option", name, value });
@@ -166,23 +154,18 @@ export default function AndroidSettings({
         </button>
       </div>
 
-      <h2>Playback</h2>
-      <Toggle
-        label="Keep the music playing with Android's own player"
-        checked={settings.background_playback}
-        onChange={option("background_playback")}
-      />
       {settings.mobile_quality !== null && (
         <>
+          <h2>Playback</h2>
           <QualitySelect
             label="Quality on mobile data"
             value={settings.mobile_quality}
             onChange={quality("mobile_quality")}
           />
           <p className="muted">Wi-Fi always plays the original. Songs that are already small stay as they are.</p>
+          {!settings.connected && <p className="muted">Connect the app first.</p>}
         </>
       )}
-      {!settings.connected && <p className="muted">Connect the app first.</p>}
 
       <h2>Downloads</h2>
       <div className="app-row">
@@ -242,36 +225,7 @@ export default function AndroidSettings({
             checked={settings.discord}
             onChange={option("discord")}
           />
-          <form
-            className="app-row app-field-row"
-            onSubmit={(event) => {
-              event.preventDefault();
-              typing.current = false;
-              send({ do: "discord-app", id: discordId });
-            }}
-          >
-            <label className="app-field">
-              Discord application ID
-              <input
-                value={discordId}
-                inputMode="numeric"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="1234567890123456789"
-                onFocus={() => {
-                  typing.current = true;
-                }}
-                onBlur={() => {
-                  typing.current = false;
-                }}
-                onChange={(event) => setDiscordId(event.target.value)}
-              />
-            </label>
-            <button type="submit" className="secondary">
-              Save
-            </button>
-          </form>
-          <p className="muted">Create an app at discord.com/developers/applications and paste its Application ID.</p>
+          <DiscordForm saved={settings.discord_app_id} onSave={(id) => send({ do: "discord-app", id })} />
         </>
       )}
 

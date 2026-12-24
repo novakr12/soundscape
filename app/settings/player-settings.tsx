@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { nativePort, watchNativeBridge } from "@/lib/app-bridge";
+import { deviceKind } from "@/lib/devices";
 import {
   CROSSFADE_CHOICES,
   DEFAULT_OPTIONS,
@@ -21,12 +22,17 @@ export default function PlayerSettings() {
 
   const [readable, setReadable] = useState(true);
   const [inDesktop, setInDesktop] = useState(false);
+  const [playsNatively, setPlaysNatively] = useState(false);
 
   useEffect(() => watchOptions(setOptions), []);
   useEffect(
     () =>
       watchNativeBridge(() => {
         setReadable(nativePort(window) !== null || canTapAudio());
+        setPlaysNatively(
+          nativePort(window) !== null &&
+            deviceKind(window as Window & { soundscapeDesktop?: unknown }, navigator.userAgent) === "android",
+        );
         setInDesktop(Boolean((window as Window & { soundscapeDesktop?: unknown }).soundscapeDesktop));
       }),
     [],
@@ -48,16 +54,18 @@ export default function PlayerSettings() {
         />{" "}
         Level the volume between songs
       </label>
-      <label className="setting-select">
-        <span>Crossfade between songs</span>
-        <select value={options.crossfade} onChange={(event) => change({ crossfade: Number(event.target.value) })}>
-          {CROSSFADE_CHOICES.map((seconds) => (
-            <option key={seconds} value={seconds}>
-              {seconds === 0 ? "Off" : `${seconds} seconds`}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!playsNatively && (
+        <label className="setting-select">
+          <span>Crossfade between songs</span>
+          <select value={options.crossfade} onChange={(event) => change({ crossfade: Number(event.target.value) })}>
+            {CROSSFADE_CHOICES.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds === 0 ? "Off" : `${seconds} seconds`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="app-toggle">
         <input
           type="checkbox"

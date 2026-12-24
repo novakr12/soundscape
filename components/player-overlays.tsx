@@ -41,7 +41,9 @@ export type PlayerOverlaysProps = {
   activeAudio: RefObject<HTMLAudioElement | null>;
   remoteKeys: RefObject<(shortcut: Shortcut) => boolean>;
   tellNative: (message: unknown) => boolean;
-  sendTo: (device: Device, command: DeviceCommand) => Promise<string | null>;
+  steer: (device: Device, command: DeviceCommand) => Promise<string | null>;
+  error: string | null;
+  onDismissError: () => void;
   pullHere: (from: string) => void;
   moveMusicTo: (to: string) => Promise<string | null>;
   setFollowing: (id: string | null) => void;
@@ -60,6 +62,8 @@ export type PlayerOverlaysProps = {
   setShowShortcuts: (open: boolean) => void;
   togglePanel: (name: PlayerPanel) => void;
   onlyHost: () => boolean;
+  waiting: boolean;
+  onToggle: () => void;
   onShuffle: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -93,7 +97,9 @@ export function PlayerOverlays({
   activeAudio,
   remoteKeys,
   tellNative,
-  sendTo,
+  steer,
+  error,
+  onDismissError,
   pullHere,
   moveMusicTo,
   setFollowing,
@@ -112,6 +118,8 @@ export function PlayerOverlays({
   setShowShortcuts,
   togglePanel,
   onlyHost,
+  waiting,
+  onToggle,
   onShuffle,
   onPrevious,
   onNext,
@@ -139,17 +147,24 @@ export function PlayerOverlays({
           }}
         />
       )}
-      {!current && !followed && !showDevices && elsewhere && (
+      {!current && !followed && error && (
+        <div role="alert">
+          <button type="button" className="playing-elsewhere" title="Dismiss" onClick={onDismissError}>
+            {error}
+          </button>
+        </div>
+      )}
+      {!current && !followed && !error && !showDevices && elsewhere && (
         <PlayingElsewhere device={elsewhere} onOpen={() => setFollowing(elsewhere.id)} />
       )}
       {followed && (!here || followed.state.track) && (
         <RemoteBar
+          key={followed.id}
           device={followed}
           here={here}
           offset={here ? 0 : link.offset}
-          send={(command) => {
-            sendTo(followed, command);
-          }}
+          error={error}
+          send={(command) => steer(followed, command)}
           onPlayHere={() => pullHere(followed.id)}
           keys={remoteKeys}
           showQueue={showQueue}
@@ -270,7 +285,7 @@ export function PlayerOverlays({
               onNext={onNext}
               onRepeat={onRepeat}
               nextDisabled={!hasNext}
-              play={<PlayPauseButton audio={audioRef} active={showTheater} />}
+              play={<PlayPauseButton audio={audioRef} waiting={waiting} onToggle={onToggle} active={showTheater} />}
             />
           }
           actions={

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { readAppleMusicFiles } from "@/lib/apple-music";
 import { FILE_BATCH, type FileListen } from "@/lib/file-import";
 import { readSpotifyHistory } from "@/lib/spotify";
+import { plural } from "@/lib/text";
 import { finishFileImport, importFileBatch } from "./actions";
 
 type Source = "spotify" | "apple";
@@ -15,10 +16,6 @@ type Status =
   | { phase: "importing"; done: number; total: number; imported: number }
   | { phase: "done"; imported: number; skipped: number; leftOut: string[] }
   | { phase: "error"; message: string };
-
-function count(value: number, word: string, many = `${word}s`) {
-  return `${value.toLocaleString("en")} ${value === 1 ? word : many}`;
-}
 
 function listOf(parts: string[]) {
   return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
@@ -43,9 +40,9 @@ async function readSpotify(files: File[], reading: (name: string) => void): Prom
   return {
     listens,
     leftOut: [
-      `${count(ignored.short, "play")} under 30 seconds`,
-      count(ignored.podcasts, "podcast or audiobook episode"),
-      ...(ignored.private > 0 ? [`${count(ignored.private, "play")} from private sessions`] : []),
+      `${plural(ignored.short, "play")} under 30 seconds`,
+      plural(ignored.podcasts, "podcast or audiobook episode"),
+      ...(ignored.private > 0 ? [`${plural(ignored.private, "play")} from private sessions`] : []),
     ],
   };
 }
@@ -65,9 +62,9 @@ async function readApple(files: File[], reading: (name: string) => void): Promis
   return {
     listens: history.listens,
     leftOut: [
-      `${count(history.short, "play")} under 30 seconds`,
-      ...(history.videos > 0 ? [count(history.videos, "video")] : []),
-      ...(history.noArtist > 0 ? [`${count(history.noArtist, "play")} whose artist wasn't in the export`] : []),
+      `${plural(history.short, "play")} under 30 seconds`,
+      ...(history.videos > 0 ? [plural(history.videos, "video")] : []),
+      ...(history.noArtist > 0 ? [`${plural(history.noArtist, "play")} whose artist wasn't in the export`] : []),
     ],
   };
 }
@@ -106,21 +103,32 @@ export default function FileImportForm({ source }: { source: Source }) {
 
     let imported = 0;
     let skipped = 0;
-    for (let start = 0; start < total; start += FILE_BATCH) {
-      const end = Math.min(start + FILE_BATCH, total);
-      setStatus({ phase: "importing", done: start, total, imported });
-      const chunk = listens.slice(start, end);
-      for (let i = start; i < end; i++) listens[i] = undefined as never;
-      const batch = await importFileBatch(chunk);
-      if (batch.error) {
-        setStatus({ phase: "error", message: `${batch.error} ${count(imported, "play")} were imported before that.` });
-        return;
+    try {
+      for (let start = 0; start < total; start += FILE_BATCH) {
+        const end = Math.min(start + FILE_BATCH, total);
+        setStatus({ phase: "importing", done: start, total, imported });
+        const chunk = listens.slice(start, end);
+        for (let i = start; i < end; i++) listens[i] = undefined as never;
+        const batch = await importFileBatch(chunk);
+        if (batch.error) {
+          setStatus({
+            phase: "error",
+            message: `${batch.error} ${plural(imported, "play")} were imported before that.`,
+          });
+          return;
+        }
+        imported += batch.imported;
+        skipped += batch.skipped;
       }
-      imported += batch.imported;
-      skipped += batch.skipped;
+    } catch {
+      setStatus({
+        phase: "error",
+        message: `The server stopped answering. ${plural(imported, "play")} were imported before that. Import the same files again to get the rest: plays you already have are skipped. If it says another import is running, wait 5 minutes.`,
+      });
+      return;
     }
     listens.length = 0;
-    await finishFileImport();
+    await finishFileImport().catch(() => {});
     setStatus({ phase: "done", imported, skipped, leftOut });
   }
 
@@ -138,7 +146,7 @@ export default function FileImportForm({ source }: { source: Source }) {
         {status.phase === "importing" && (
           <div className="cover-status">
             <p>
-              Importing {count(status.total, "play")}: {status.done.toLocaleString("en")} done,{" "}
+              Importing {plural(status.total, "play")}: {status.done.toLocaleString("en")} done,{" "}
               {status.imported.toLocaleString("en")} new so far.
             </p>
             <span className="progress-bar" aria-hidden="true">
@@ -150,8 +158,8 @@ export default function FileImportForm({ source }: { source: Source }) {
         {status.phase === "done" && (
           <>
             <p>
-              Imported {count(status.imported, "play")}.
-              {status.skipped > 0 && ` Skipped ${count(status.skipped, "play")} you already had.`}
+              Imported {plural(status.imported, "play")}.
+              {status.skipped > 0 && ` Skipped ${plural(status.skipped, "play")} you already had.`}
             </p>
             <p className="muted">Left out: {listOf(status.leftOut)}.</p>
           </>

@@ -4,6 +4,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useMemo,
 import { BRIDGE_EVENTS, nativePort, registerOverlayCloser } from "@/lib/app-bridge";
 import { sampleCoverColor } from "@/lib/cover-color";
 import CoverPicture from "./cover-picture";
+import LyricsBody from "./lyrics-body";
 import MarqueeText from "./marquee-text";
 import { TrackByline, TrackTitle } from "./music-links";
 import type { PlayerTrack } from "./player";
@@ -11,6 +12,20 @@ import { CloseIcon, FullscreenIcon, LyricsIcon } from "./player-icons";
 import PlayerLove from "./player-love";
 import { useLyrics } from "./use-lyrics";
 import { useLyricsScroll } from "./use-lyrics-scroll";
+
+function holdBehind(front: HTMLElement) {
+  const held: Element[] = [];
+  for (let inside: Element = front; inside !== document.body && inside.parentElement; inside = inside.parentElement) {
+    for (const beside of inside.parentElement.children) {
+      if (beside === inside || beside.tagName === "DIALOG" || beside.hasAttribute("inert")) continue;
+      beside.setAttribute("inert", "");
+      held.push(beside);
+    }
+  }
+  return () => {
+    for (const element of held) element.removeAttribute("inert");
+  };
+}
 
 type NowPlayingTheaterProps = {
   open?: boolean;
@@ -49,7 +64,7 @@ export default function NowPlayingTheater({
   actions,
   volume,
 }: NowPlayingTheaterProps) {
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const theaterRef = useRef<HTMLElement>(null);
   const closeCallback = useRef(onClose);
   closeCallback.current = onClose;
   const onSeekRef = useRef(onSeek);
@@ -75,7 +90,8 @@ export default function NowPlayingTheater({
     if (!open) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.classList.add("theater-open");
-    closeRef.current?.focus();
+    const release = theaterRef.current ? holdBehind(theaterRef.current) : () => {};
+    theaterRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || document.querySelector("dialog[open]") !== null) return;
@@ -104,6 +120,7 @@ export default function NowPlayingTheater({
 
     return () => {
       document.body.classList.remove("theater-open");
+      release();
       window.removeEventListener("keydown", onKeyDown);
       stopOverlay();
       document.removeEventListener("fullscreenchange", onDomFullscreen);
@@ -173,39 +190,27 @@ export default function NowPlayingTheater({
 
   const activeTint = track.cover && tint.src === track.cover ? tint.color : null;
 
-  const lyricsBody = useMemo(() => {
-    if (loading) return <p className="muted">Looking for lyrics…</p>;
-    if (failed) return <p className="muted">Lyrics couldn&apos;t be loaded right now.</p>;
-    if (!lyrics) return <p className="muted">No lyrics found for this song.</p>;
-    if (lyrics.instrumental) return <p className="muted">Instrumental</p>;
-    return (
-      <ol ref={lyricsListRef} className={lyrics.synced ? "theater-lyrics synced" : "theater-lyrics"}>
-        {lyrics.lines.map((line, i) => (
-          <li
-            key={`${i}-${line.at ?? ""}`}
-            className={i === activeLine ? "current" : i < activeLine ? "sung" : undefined}
-          >
-            {lyrics.synced ? (
-              <button
-                type="button"
-                onClick={() => {
-                  resumeLyricsRef.current();
-                  if (line.at !== undefined) onSeekRef.current(line.at);
-                }}
-              >
-                {line.text || "♪"}
-              </button>
-            ) : (
-              line.text || "\u00a0"
-            )}
-          </li>
-        ))}
-      </ol>
-    );
-  }, [loading, failed, lyrics, activeLine]);
+  const lyricsBody = useMemo(
+    () => (
+      <LyricsBody
+        loading={loading}
+        failed={failed}
+        lyrics={lyrics}
+        activeLine={activeLine}
+        listRef={lyricsListRef}
+        onSeek={(seconds) => {
+          resumeLyricsRef.current();
+          onSeekRef.current(seconds);
+        }}
+      />
+    ),
+    [loading, failed, lyrics, activeLine],
+  );
 
   return (
     <section
+      ref={theaterRef}
+      tabIndex={-1}
       className="theater"
       role="dialog"
       aria-modal={open || undefined}
@@ -244,7 +249,6 @@ export default function NowPlayingTheater({
             </button>
           )}
           <button
-            ref={closeRef}
             type="button"
             className="icon-button"
             aria-label="Close now playing view"

@@ -1,5 +1,5 @@
-import { deleteValues, getValue, increment, keys } from "./kv";
-import { tooManyFailures } from "./login-limits";
+import { decrement, deleteValues, increment, keys } from "./kv";
+import { ACCOUNT_MAX_FAILURES, ADDRESS_MAX_FAILURES, LOGIN_MAX_FAILURES } from "./login-limits";
 import { type JSONValue, sql } from "./postgres";
 import { isPrivate } from "./privacy";
 
@@ -111,25 +111,26 @@ export async function getListeningNow(): Promise<ListeningNow[]> {
   return rows.map((row) => ({ userId: row.user_id as string, ...(row.data as Listening) }));
 }
 
-export async function isLoginLocked(username: string, address: string) {
-  const [here, fromAddress, account] = await Promise.all([
-    getValue(keys.loginFailuresFrom(username, address)),
-    getValue(keys.loginFailuresAt(address)),
-    getValue(keys.loginFailures(username)),
-  ]);
-  return tooManyFailures({ here: Number(here), address: Number(fromAddress), account: Number(account) });
+export async function takeLoginAttempt(username: string, address: string): Promise<boolean> {
+  const limits: [string, number][] = [
+    [keys.loginFailuresFrom(username, address), LOGIN_MAX_FAILURES],
+    [keys.loginFailuresAt(address), ADDRESS_MAX_FAILURES],
+    [keys.loginFailures(username), ACCOUNT_MAX_FAILURES],
+  ];
+  const taken: string[] = [];
+  for (const [key, limit] of limits) {
+    taken.push(key);
+    if ((await increment(key, LOGIN_LOCK_SECONDS)) > limit) {
+      await decrement(...taken);
+      return false;
+    }
+  }
+  return true;
 }
 
-export async function recordLoginFailure(username: string, address: string) {
-  await Promise.all([
-    increment(keys.loginFailuresFrom(username, address), LOGIN_LOCK_SECONDS),
-    increment(keys.loginFailuresAt(address), LOGIN_LOCK_SECONDS),
-    increment(keys.loginFailures(username), LOGIN_LOCK_SECONDS),
-  ]);
-}
-
-export async function clearLoginFailures(username: string, address: string) {
+export async function clearLoginAttempt(username: string, address: string) {
   await deleteValues(keys.loginFailuresFrom(username, address));
+  await decrement(keys.loginFailuresAt(address), keys.loginFailures(username));
 }
 
 export type LivePlay = RecentPlay & { userId: string | null };

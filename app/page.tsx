@@ -10,12 +10,9 @@ import { getListeningRecord } from "@/lib/milestones";
 import { onThisDay } from "@/lib/on-this-day";
 import { currentUserId } from "@/lib/session";
 import { signupMode } from "@/lib/signups";
+import { plural } from "@/lib/text";
 import { formatClock, localDay } from "@/lib/time";
 import { lastWeekRecap, showWeekRecap } from "@/lib/week-recap";
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
   const userId = await currentUserId();

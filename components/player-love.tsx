@@ -24,6 +24,12 @@ function notifyLove(key: string, loved: boolean) {
   window.dispatchEvent(new CustomEvent(LOVE_EVENT, { detail: { key, loved } }));
 }
 
+export function shareLove(artist: string, title: string, loved: boolean) {
+  const key = loveKey(artist, title);
+  rememberLoved(key, loved);
+  notifyLove(key, loved);
+}
+
 export default function PlayerLove({
   artist,
   title,

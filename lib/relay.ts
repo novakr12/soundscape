@@ -1,9 +1,8 @@
 import { request } from "./http";
 import type { JobResult } from "./jobs";
 import { deleteValues, takeLock } from "./kv";
-import { advanceImportState } from "./listenbrainz";
 import { type JSONValue, sql } from "./postgres";
-import { decrypt, encrypt } from "./servers";
+import { encrypt, tryDecrypt } from "./servers";
 
 const RELAY_URL = process.env.LISTENBRAINZ_RELAY_URL ?? "https://api.listenbrainz.org/1/";
 const MAX_QUEUE = 10_000;
@@ -11,6 +10,7 @@ const FLUSH_BATCH = 50;
 const FLUSH_LOCK = "relay:flush";
 const FLUSH_LOCK_SECONDS = 10 * 60;
 const RELAY_PURPOSE = "relay";
+const ENCRYPTED = /^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/;
 
 export type Relay = {
   token: string;
@@ -26,17 +26,14 @@ type SendResult = "ok" | "retry" | "rejected";
 
 export class RelayError extends Error {}
 
-export function readRelayToken(stored: string): string {
-  try {
-    return decrypt(stored, RELAY_PURPOSE);
-  } catch {
-    return stored;
-  }
+export function readRelayToken(stored: string): string | null {
+  return ENCRYPTED.test(stored) ? tryDecrypt(stored, RELAY_PURPOSE) : stored;
 }
 
 export async function getRelay(userId: string): Promise<Relay | null> {
   const [row] = await sql`SELECT listenbrainz_token, listenbrainz_user FROM relay_settings WHERE user_id = ${userId}`;
-  return row ? { token: readRelayToken(row.listenbrainz_token), listenBrainzUser: row.listenbrainz_user } : null;
+  const token = row && readRelayToken(row.listenbrainz_token);
+  return token ? { token, listenBrainzUser: row.listenbrainz_user } : null;
 }
 
 export async function saveRelay(userId: string, token: string): Promise<Relay> {
@@ -83,29 +80,29 @@ async function send(token: string, body: Submission): Promise<SendResult> {
   return "rejected";
 }
 
-async function delivered(userId: string, relay: Relay, body: Submission) {
-  if (body.listen_type === "playing_now" || !body.payload?.length) return;
-  const newest = Math.max(...body.payload.map((listen) => listen.listened_at ?? Math.floor(Date.now() / 1000)));
-  await advanceImportState(userId, relay.listenBrainzUser, new Date(newest * 1000));
-}
-
 export async function flushRelayQueue(): Promise<JobResult> {
   if (!(await takeLock(FLUSH_LOCK, FLUSH_LOCK_SECONDS))) return { checked: 0, found: 0 };
   let checked = 0;
   let found = 0;
+  const unreadable: string[] = [];
   try {
     for (let i = 0; i < FLUSH_BATCH; i++) {
-      const [job] = await sql`SELECT id, user_id, body FROM relay_queue ORDER BY id LIMIT 1`;
+      const [job] = await sql`
+        SELECT q.id, q.user_id, q.body, r.listenbrainz_token
+        FROM relay_queue q LEFT JOIN relay_settings r ON r.user_id = q.user_id
+        WHERE q.user_id <> ALL(${unreadable}::text[])
+        ORDER BY q.id LIMIT 1`;
       if (!job) break;
+      const token = job.listenbrainz_token && readRelayToken(job.listenbrainz_token);
+      if (job.listenbrainz_token && !token) {
+        unreadable.push(job.user_id);
+        continue;
+      }
       checked++;
-      const relay = await getRelay(job.user_id);
-      const result = relay ? await send(relay.token, job.body) : "rejected";
+      const result = token ? await send(token, job.body) : "rejected";
       if (result === "retry") return { checked, found, unreachable: true, reason: "ListenBrainz was unreachable" };
       await sql`DELETE FROM relay_queue WHERE id = ${job.id}`;
-      if (result === "ok") {
-        found++;
-        await delivered(job.user_id, relay!, job.body);
-      }
+      if (result === "ok") found++;
     }
   } finally {
     await deleteValues(FLUSH_LOCK);
@@ -119,7 +116,6 @@ export async function relaySubmission(userId: string, body: Submission) {
 
   const result = await send(relay.token, body);
   if (result === "ok") {
-    await delivered(userId, relay, body);
     await flushRelayQueue();
   } else if (result === "retry" && body.listen_type !== "playing_now") {
     await sql`INSERT INTO relay_queue (user_id, body) VALUES (${userId}, ${sql.json(body as JSONValue)})`;

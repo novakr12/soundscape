@@ -45,7 +45,6 @@ export function useAudioDeck({
   optionsRef,
   sleepRef,
   playing,
-  fellBack,
   autoplay,
   blocked,
   callbacksRef,
@@ -57,7 +56,6 @@ export function useAudioDeck({
   optionsRef: RefObject<PlayerOptions>;
   sleepRef: RefObject<Sleep>;
   playing: RefObject<number>;
-  fellBack: RefObject<boolean>;
   autoplay: RefObject<boolean>;
   blocked: RefObject<boolean>;
   callbacksRef: RefObject<AudioDeckCallbacks>;
@@ -98,7 +96,9 @@ export function useAudioDeck({
       callbacksRef.current.onPlay();
     });
     element.addEventListener("pause", () => {
-      if (mine() && session) session.playbackState = "paused";
+      if (!mine()) return;
+      if (element.paused && !element.ended && !element.error) autoplay.current = false;
+      if (session) session.playbackState = "paused";
     });
     element.addEventListener("ended", () => {
       if (!mine()) return;
@@ -107,7 +107,6 @@ export function useAudioDeck({
     });
     element.addEventListener("error", () => {
       if (mine()) callbacksRef.current.onFailed();
-      else prepared.current = null;
     });
   }
 
@@ -208,6 +207,10 @@ export function useAudioDeck({
     if (audioRef.current) audioRef.current.dataset.fading = "1";
     applyFadeIn(0);
     const timer = setInterval(() => {
+      if (audioRef.current?.paused) {
+        stopCrossfade();
+        return;
+      }
       if (old !== standbyRef.current) {
         clearInterval(timer);
         if (crossfadeTimer.current?.timer === timer) crossfadeTimer.current = null;
@@ -344,9 +347,7 @@ export function useAudioDeck({
       const audio = audioRef.current;
       if (!audio || id !== playing.current || audio.paused) return;
       if (audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return;
-      const before = fellBack.current;
       callbacksRef.current.onFailed();
-      if (!before && fellBack.current && id === playing.current) watchLoading(id);
     }, GIVE_UP_LOADING_AFTER_MS);
   }
 

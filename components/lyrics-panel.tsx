@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useRef } from "react";
+import LyricsBody from "./lyrics-body";
 import type { PlayerTrack } from "./player";
 import { useLyrics } from "./use-lyrics";
 import { useLyricsScroll } from "./use-lyrics-scroll";
@@ -20,7 +21,8 @@ export default function LyricsPanel({
   onSeek: (seconds: number) => void;
   onClose: () => void;
 }) {
-  const { loading, failed, lyrics, activeLine: at } = useLyrics({ track, time, playing, audio });
+  const answer = useLyrics({ track, time, playing, audio });
+  const { lyrics } = answer;
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
 
@@ -42,16 +44,14 @@ export default function LyricsPanel({
   const resumeAutoScroll = useLyricsScroll({
     boxRef: panel,
     listRef: list,
-    activeLine: at,
+    activeLine: answer.activeLine,
     enabled: Boolean(lyrics?.synced),
     resetKey: `${track.trackId}|${track.songId ?? ""}`,
   });
 
-  function seek(seconds: number | undefined) {
-    if (seconds !== undefined) {
-      resumeAutoScroll();
-      onSeek(seconds);
-    }
+  function seek(seconds: number) {
+    resumeAutoScroll();
+    onSeek(seconds);
   }
 
   return (
@@ -62,29 +62,7 @@ export default function LyricsPanel({
           Close
         </button>
       </div>
-      {loading ? (
-        <p className="muted">Looking for lyrics…</p>
-      ) : failed ? (
-        <p className="muted">Lyrics couldn&apos;t be loaded right now.</p>
-      ) : !lyrics ? (
-        <p className="muted">No lyrics found for this song.</p>
-      ) : lyrics.instrumental ? (
-        <p className="muted">Instrumental</p>
-      ) : (
-        <ol ref={list} className={lyrics.synced ? "lyrics synced" : "lyrics"}>
-          {lyrics.lines.map((line, i) => (
-            <li key={`${i}-${line.at ?? ""}`} className={i === at ? "current" : i < at ? "sung" : undefined}>
-              {lyrics.synced ? (
-                <button type="button" onClick={() => seek(line.at)}>
-                  {line.text || "♪"}
-                </button>
-              ) : (
-                line.text || " "
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
+      <LyricsBody {...answer} listRef={list} onSeek={seek} />
       {lyrics && (
         <p className="muted lyrics-source">{lyrics.source === "navidrome" ? "From your Navidrome" : "From LRCLIB"}</p>
       )}

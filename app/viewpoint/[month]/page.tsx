@@ -3,10 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DailyPlaysChart } from "@/components/stats-charts";
 import { requireUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { formatListeningTime, localDay } from "@/lib/time";
 import { getMonthViewpoint } from "@/lib/viewpoint";
 import Discoveries from "../discoveries";
-import ViewpointSummary, { plural } from "../viewpoint-summary";
+import ViewpointSummary from "../viewpoint-summary";
 
 type Props = { params: Promise<{ month: string }> };
 

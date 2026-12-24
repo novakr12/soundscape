@@ -1,5 +1,6 @@
 import { isSongId } from "./catalog";
-import { type Gain, savedGain } from "./levelling";
+import { savedGain } from "./levelling";
+import type { PlayerTrack } from "./player-tracks";
 import { shuffled } from "./shuffle";
 
 export type Repeat = "off" | "all" | "one";
@@ -122,21 +123,16 @@ export function startingWith(chosen: number, shuffled: number[]) {
   return [chosen, ...shuffled.filter((index) => index !== chosen)];
 }
 
-export type SavedQueue<T> = { tracks: T[]; order: number[]; position: number; time: number };
+export function shuffledPart(length: number, chosen: number, longest = LONGEST_QUEUE, random = Math.random) {
+  const others = shuffled(
+    inOrder(length).filter((index) => index !== chosen),
+    random,
+  );
+  const picked = [chosen, ...others.slice(0, longest - 1)].sort((a, b) => a - b);
+  return { picked, order: startingWith(picked.indexOf(chosen), shuffleAll(picked.length, random)) };
+}
 
-type SavedTrack = {
-  trackId: string;
-  title: string;
-  artist: string;
-  cover?: string;
-  songId?: string;
-  newSong?: boolean;
-  album?: string;
-  albumHref?: string;
-  artistHref?: string;
-  gain?: Gain;
-  duration?: number;
-};
+export type SavedQueue<T> = { tracks: T[]; order: number[]; position: number; time: number };
 
 const LONGEST_SONG_SECONDS = 24 * 60 * 60;
 
@@ -154,7 +150,7 @@ function savedDuration(value: unknown) {
 const ALBUM_HREF = /^\/(album\/[^/?#]+(\?[^#]+)?|music\?(album|q)=[^#]+)$/;
 const ARTIST_HREF = /^\/(artist\/[^/?#]+(\?name=[^#]+)?|music\?(artist|q)=[^#]+)$/;
 
-function isTrack(value: unknown): value is SavedTrack {
+function isTrack(value: unknown): value is PlayerTrack {
   if (typeof value !== "object" || value === null) return false;
   const track = value as Record<string, unknown>;
   return (
@@ -172,7 +168,7 @@ function isTrack(value: unknown): value is SavedTrack {
   );
 }
 
-export function restoreQueue(raw: unknown): SavedQueue<SavedTrack> | null {
+export function restoreQueue(raw: unknown): SavedQueue<PlayerTrack> | null {
   if (typeof raw !== "object" || raw === null) return null;
   const saved = raw as Record<string, unknown>;
   if (!Array.isArray(saved.tracks) || !Array.isArray(saved.order)) return null;

@@ -92,6 +92,7 @@ function fakeNavidrome() {
       }
       return response.end(subsonic({ playlist: { name: "Evening", entry: [songs[1], songs[0], songs[3]] } }));
     }
+    if (method === "updatePlaylist") return response.end(subsonic({}));
     if (method === "getAlbumList2") {
       const albums = params.get("musicFolderId") === "2" ? [] : [{ id: "al-second" }, { id: "al-first" }, { id: 5 }];
       const from = Number(params.get("offset") ?? 0);
@@ -217,6 +218,27 @@ describe("Browsing Navidrome", () => {
       ["new-1", "known-1"],
     );
     assert.equal(await getPlaylistSongs(navidrome, "../rest"), null);
+  });
+
+  it("removes a playlist song only while it is still at that place", async () => {
+    const token = await createToken(user.userId, "Playlists");
+    const remove = (body: object) =>
+      fetch(`${BASE_URL}/api/music/playlist-songs`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json", authorization: `Token ${token}` },
+        body: JSON.stringify({ playlistId: "pl-1", ...body }),
+      });
+    const removals = () => seen.flatMap((params) => params.get("songIndexToRemove") ?? []);
+    seen.length = 0;
+    const changed = await remove({ songIndex: 0, songId: "known-1" });
+    assert.equal(changed.status, 409);
+    assert.match((await changed.json()).error, /playlist changed/);
+    assert.equal((await remove({ songIndex: 9, songId: "known-1" })).status, 409);
+    assert.equal((await remove({ songIndex: 0, songId: 5 })).status, 400);
+    assert.deepEqual(removals(), []);
+    assert.equal((await remove({ songIndex: 1, songId: "known-1" })).status, 200);
+    assert.equal((await remove({ songIndex: 0 })).status, 200);
+    assert.deepEqual(removals(), ["1", "0"]);
   });
 
   it("pages through one library and searches it", async () => {

@@ -177,7 +177,6 @@ export function waitingStatus(waiting: number) {
 }
 
 export const ANDROID_OPTIONS = [
-  "background_playback",
   "notifications",
   "downloads_wifi_only",
   "weekly_recap",
@@ -243,7 +242,6 @@ export function readAndroidPush(value: unknown): AndroidPush | null {
       version,
       connected: raw.connected === true,
       user: text(raw.user),
-      background_playback: raw.background_playback === true,
       notifications: raw.notifications === true,
       notifications_allowed: raw.notifications_allowed === true,
       downloads_wifi_only: raw.downloads_wifi_only === true,

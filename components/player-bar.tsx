@@ -34,6 +34,8 @@ type PlayerBarProps = {
   onSleep: (sleep: Sleep) => void;
   live: RefObject<HTMLAudioElement | null>;
   holder: Ref<HTMLDivElement>;
+  waiting: boolean;
+  onToggle: () => void;
   onShuffle: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -66,6 +68,8 @@ export function PlayerBar({
   onSleep,
   live,
   holder,
+  waiting,
+  onToggle,
   onShuffle,
   onPrevious,
   onNext,
@@ -126,7 +130,7 @@ export function PlayerBar({
           onNext={onNext}
           onRepeat={onRepeat}
           nextDisabled={!hasNext}
-          play={<PlayPauseButton audio={live} />}
+          play={<PlayPauseButton audio={live} waiting={waiting} onToggle={onToggle} />}
         />
         <SeekBar
           audio={live}

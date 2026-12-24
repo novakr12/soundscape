@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { songClock } from "@/lib/text";
 import { useNow } from "./use-now";
 
 type Props = {
@@ -9,11 +10,6 @@ type Props = {
   pausedAt?: number;
   serverNow: number;
 };
-
-function clock(ms: number) {
-  const seconds = Math.floor(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 export default function SongProgress({ startedAt, durationMs, pausedAt, serverNow }: Props) {
   const [clockOffset] = useState(() => Date.now() - serverNow);
@@ -34,7 +30,7 @@ export default function SongProgress({ startedAt, durationMs, pausedAt, serverNo
     return (
       <small className="muted progress">
         {equalizer}
-        <span>{pausedAt ? `paused at ${clock(elapsed)}` : `playing for ${clock(elapsed)}`}</span>
+        <span>{pausedAt ? `paused at ${songClock(elapsed / 1000)}` : `playing for ${songClock(elapsed / 1000)}`}</span>
       </small>
     );
   }
@@ -44,7 +40,7 @@ export default function SongProgress({ startedAt, durationMs, pausedAt, serverNo
     <small className="muted progress">
       {equalizer}
       <span>
-        {clock(shown)} / {clock(durationMs)}
+        {songClock(shown / 1000)} / {songClock(durationMs / 1000)}
         {pausedAt && " · paused"}
       </span>
       <span className="progress-bar" aria-hidden="true">

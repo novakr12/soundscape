@@ -11,7 +11,7 @@ import {
   saveListening,
 } from "./live";
 import { sql } from "./postgres";
-import { decrypt, encrypt, serverUrl } from "./servers";
+import { encrypt, serverUrl, tryDecrypt } from "./servers";
 
 const TICKS_PER_MS = 10_000;
 const POLL_MS = 5_000;
@@ -71,10 +71,11 @@ async function request(url: string, apiKey: string, path: string) {
 export async function getJellyfin(userId: string): Promise<Jellyfin | null> {
   const [row] = await sql`
     SELECT server_url, api_key, jellyfin_user, jellyfin_user_id FROM jellyfin_settings WHERE user_id = ${userId}`;
-  if (!row) return null;
+  const apiKey = row && tryDecrypt(row.api_key, "jellyfin");
+  if (!apiKey) return null;
   return {
     url: row.server_url,
-    apiKey: decrypt(row.api_key, "jellyfin"),
+    apiKey,
     username: row.jellyfin_user,
     jellyfinUserId: row.jellyfin_user_id,
   };
@@ -192,13 +193,8 @@ async function pollConfigured(): Promise<boolean> {
   const rows = await sql`SELECT user_id, server_url, api_key, jellyfin_user_id FROM jellyfin_settings`;
   if (rows.length === 0) return false;
   for (const row of rows) {
-    let apiKey: string;
-    try {
-      apiKey = decrypt(row.api_key, "jellyfin");
-    } catch (error) {
-      warn(row.user_id, `could not decrypt API key: ${error instanceof Error ? error.message : String(error)}`);
-      continue;
-    }
+    const apiKey = tryDecrypt(row.api_key, "jellyfin");
+    if (!apiKey) continue;
     const key = `${row.server_url} ${apiKey}`;
     const server: ServerUsers = servers.get(key) ?? { url: row.server_url, apiKey, users: [] };
     server.users.push({ userId: row.user_id, jellyfinUserId: row.jellyfin_user_id });

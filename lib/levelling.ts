@@ -48,6 +48,7 @@ export function gainLevel(gain: Gain | undefined, byAlbum: boolean) {
 }
 
 type AlbumTrack = {
+  gain?: Gain;
   album?: string | null;
   albumId?: string | null;
   albumHref?: string | null;
@@ -131,4 +132,8 @@ function sameAlbum(a: AlbumTrack | undefined, b: AlbumTrack | undefined) {
 export function playingAnAlbum(inPlayOrder: AlbumTrack[], position: number) {
   const here = inPlayOrder[position];
   return sameAlbum(here, inPlayOrder[position - 1]) || sameAlbum(here, inPlayOrder[position + 1]);
+}
+
+export function levelAt(inPlayOrder: AlbumTrack[], position: number, levelling: boolean) {
+  return levelling ? gainLevel(inPlayOrder[position]?.gain, playingAnAlbum(inPlayOrder, position)) : 1;
 }

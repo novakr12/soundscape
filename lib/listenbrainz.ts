@@ -1,15 +1,16 @@
 import { linkAlbums, trackNumber } from "./albums";
 import { resolveTracks } from "./aliases";
+import { withoutKnownPlays } from "./dedupe";
 import { request } from "./http";
 import { type ImportResult, importListens, type Listen } from "./imports";
-import { deleteValues, keys, takeLock } from "./kv";
+import { deleteValues, extendValue, keys, takeLock } from "./kv";
 import { sql } from "./postgres";
 
 const api = () => process.env.LISTENBRAINZ_API_URL ?? "https://api.listenbrainz.org/1";
 const SOURCE = "listenbrainz";
 const PAGE_SIZE = 1000;
 const LOCK_SECONDS = 10 * 60;
-export const MAX_LISTENS_PER_IMPORT = 5000;
+const PAGES_BEFORE_ANSWER = 5;
 
 type ListenBrainzListen = {
   listened_at: number;
@@ -28,7 +29,13 @@ export type ImportState = {
   importedAt: Date;
 };
 
-export type ListenBrainzResult = ImportResult & { truncated: boolean };
+export type ListenBrainzRun = ImportResult & {
+  listenBrainzUser: string;
+  sinceTs: number;
+  newest?: Date;
+  maxTs?: number;
+  done: boolean;
+};
 
 export class ImportError extends Error {}
 
@@ -56,24 +63,6 @@ async function fetchPage(listenBrainzUser: string, maxTs?: number): Promise<List
     return body.payload.listens;
   }
   throw new ImportError("ListenBrainz is rate limiting us, try again in a minute");
-}
-
-async function fetchNewListens(listenBrainzUser: string, since: Date | null) {
-  const sinceTs = since ? Math.floor(since.getTime() / 1000) : 0;
-  const listens: ListenBrainzListen[] = [];
-  let maxTs: number | undefined;
-
-  while (listens.length < MAX_LISTENS_PER_IMPORT) {
-    const page = await fetchPage(listenBrainzUser, maxTs);
-    const fresh = page.filter((listen) => listen.listened_at > sinceTs);
-    listens.push(...fresh);
-    if (page.length < PAGE_SIZE || fresh.length < page.length) {
-      return { listens, truncated: false };
-    }
-    maxTs = page[page.length - 1].listened_at;
-  }
-
-  return { listens: listens.slice(0, MAX_LISTENS_PER_IMPORT), truncated: true };
 }
 
 export async function albumsFromListenBrainz(listenBrainzUser: string): Promise<{ listens: number; linked: number }> {
@@ -128,39 +117,66 @@ async function saveImportState(userId: string, listenBrainzUser: string, upTo: D
       listened_up_to = excluded.listened_up_to, imported_at = excluded.imported_at`;
 }
 
-export async function importFromListenBrainz(userId: string, listenBrainzUser: string): Promise<ListenBrainzResult> {
+function toListens(listens: ListenBrainzListen[]): Listen[] {
+  return listens.map((listen) => ({
+    artist: listen.track_metadata.artist_name ?? "",
+    title: listen.track_metadata.track_name ?? "",
+    playedAt: new Date(listen.listened_at * 1000),
+    mbid: listen.track_metadata.mbid_mapping?.recording_mbid ?? listen.track_metadata.additional_info?.recording_mbid,
+    durationMs: listen.track_metadata.additional_info?.duration_ms,
+    album: listen.track_metadata.release_name,
+    trackNumber: trackNumber(listen.track_metadata.additional_info?.tracknumber),
+  }));
+}
+
+async function importPages(userId: string, run: ListenBrainzRun, pages = Infinity) {
+  for (let i = 0; i < pages && !run.done; i++) {
+    const page = await fetchPage(run.listenBrainzUser, run.maxTs);
+    const newer = page.filter((listen) => listen.listened_at > run.sinceTs);
+    const listens = toListens(newer);
+    const fresh = await withoutKnownPlays(userId, listens);
+    const result = await importListens(userId, fresh);
+    run.imported += result.imported;
+    run.skipped += listens.length - fresh.length + result.skipped;
+    run.catalogNodesCreated += result.catalogNodesCreated;
+    run.newest ??= listens[0]?.playedAt;
+    run.maxTs = page.at(-1)?.listened_at;
+    run.done = page.length < PAGE_SIZE || newer.length < page.length;
+    await extendValue(keys.importLock(userId), LOCK_SECONDS);
+  }
+  if (run.done && run.newest) await saveImportState(userId, run.listenBrainzUser, run.newest, new Date());
+}
+
+export async function startListenBrainzImport(userId: string, listenBrainzUser: string): Promise<ListenBrainzRun> {
   if (!(await takeLock(keys.importLock(userId), LOCK_SECONDS))) {
     throw new ImportError("An import is already running for your account");
   }
 
+  let running = false;
   try {
     const state = await getImportState(userId);
-    const since = state?.externalUser === listenBrainzUser ? state.listenedUpTo : null;
-    const { listens, truncated } = await fetchNewListens(listenBrainzUser, since);
-
-    const mapped: Listen[] = listens.map((listen) => ({
-      artist: listen.track_metadata.artist_name ?? "",
-      title: listen.track_metadata.track_name ?? "",
-      playedAt: new Date(listen.listened_at * 1000),
-      mbid: listen.track_metadata.mbid_mapping?.recording_mbid ?? listen.track_metadata.additional_info?.recording_mbid,
-      durationMs: listen.track_metadata.additional_info?.duration_ms,
-      album: listen.track_metadata.release_name,
-      trackNumber: trackNumber(listen.track_metadata.additional_info?.tracknumber),
-    }));
-    const result = await importListens(userId, mapped);
-
-    if (listens.length > 0) {
-      await saveImportState(userId, listenBrainzUser, new Date(listens[0].listened_at * 1000), new Date());
-    }
-
-    return { ...result, truncated };
+    const known = state?.externalUser.toLowerCase() === listenBrainzUser.toLowerCase();
+    const run: ListenBrainzRun = {
+      listenBrainzUser,
+      sinceTs: known && state ? Math.floor(state.listenedUpTo.getTime() / 1000) : 0,
+      done: false,
+      imported: 0,
+      skipped: 0,
+      catalogNodesCreated: 0,
+    };
+    await importPages(userId, run, PAGES_BEFORE_ANSWER);
+    running = !run.done;
+    return run;
   } finally {
-    await deleteValues(keys.importLock(userId));
+    if (!running) await deleteValues(keys.importLock(userId));
   }
 }
 
-export async function advanceImportState(userId: string, listenBrainzUser: string, upTo: Date) {
-  const state = await getImportState(userId);
-  if (state && (state.externalUser !== listenBrainzUser || state.listenedUpTo >= upTo)) return;
-  await saveImportState(userId, listenBrainzUser, upTo, state?.importedAt ?? new Date());
+export async function finishListenBrainzImport(userId: string, run: ListenBrainzRun) {
+  if (run.done) return;
+  try {
+    await importPages(userId, run);
+  } finally {
+    await deleteValues(keys.importLock(userId));
+  }
 }

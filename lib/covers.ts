@@ -271,6 +271,13 @@ export async function findMissingCovers(userId: string, newTracks: boolean) {
   if (newTracks) await fillArtistPhotos({ userId, limit: 10 });
 }
 
+export async function refillCovers(userId?: string) {
+  for (;;) {
+    const summary = await matchMissingTracks(200, userId);
+    if (summary.unreachable || summary.checked === 0) return;
+  }
+}
+
 export async function getCover(trackId: string): Promise<Cover | null> {
   const cover = await findCover(trackId);
   return cover === "busy" ? null : cover;

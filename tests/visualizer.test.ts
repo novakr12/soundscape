@@ -102,20 +102,13 @@ describe("visualizer", () => {
     assert.equal(barTransform("bars", Number.NaN), `scaleY(${REST})`);
   });
 
-  it("detects audio tapping support via captureStream or createMediaElementSource", () => {
+  it("only taps audio through captureStream, so Safari keeps its sound", () => {
     const withCaptureStream = { captureStream() {} };
-    const withElementSource = { prototype: { createMediaElementSource() {} } };
-    const withoutElementSource = { prototype: {} };
-    const chromeUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36";
-    const servoUa = "Mozilla/5.0 (X11; Linux x86_64) Servo/0.8";
+    const audioContextLike = { prototype: { createAnalyser() {} } };
 
-    assert.equal(canTapAudio(withCaptureStream, withoutElementSource, chromeUa), true);
-    assert.equal(canTapAudio(withCaptureStream, withoutElementSource, servoUa), true);
-    assert.equal(canTapAudio({}, withElementSource, chromeUa), true);
-    assert.equal(canTapAudio(undefined, withElementSource, chromeUa), true);
-    assert.equal(canTapAudio({}, withElementSource, servoUa), false);
-    assert.equal(canTapAudio(undefined, withElementSource, servoUa), false);
-    assert.equal(canTapAudio({}, withoutElementSource, chromeUa), false);
-    assert.equal(canTapAudio(withCaptureStream, undefined, chromeUa), false);
+    assert.equal(canTapAudio(withCaptureStream, audioContextLike), true);
+    assert.equal(canTapAudio({}, { prototype: { createMediaElementSource() {} } }), false);
+    assert.equal(canTapAudio(undefined, {}), false);
+    assert.equal(canTapAudio(withCaptureStream, undefined), false);
   });
 });

@@ -27,7 +27,7 @@ export default async function ImportPage() {
           Your public ListenBrainz listens are added to your history. Running it again only adds listens newer than the
           last import.
         </p>
-        {state && (
+        {state && state.listenedUpTo.getTime() > 0 && (
           <p className="muted">
             Last import from <strong>{state.externalUser}</strong>: listens up to {formatDateTime(state.listenedUpTo)}.
           </p>

@@ -216,18 +216,3 @@ export function useVolumeControl(
     syncVolume,
   };
 }
-
-export default function VolumeControl({ audio, level }: { audio: RefObject<HTMLAudioElement | null>; level: number }) {
-  const control = useVolumeControl(audio, level);
-  return (
-    <VolumeBar
-      value={control.value}
-      onChange={control.onChange}
-      onToggleMute={control.onToggleMute}
-      sliderLabel="Volume"
-      muteLabel="Mute"
-      unmuteLabel="Unmute"
-      peekKey={control.peekKey}
-    />
-  );
-}

@@ -55,6 +55,7 @@ export type HandedTrack = {
   cover?: string;
   songId?: string;
   duration?: number;
+  level?: number;
 };
 
 export type DeviceCommand =
@@ -186,6 +187,7 @@ export function readHandedTrack(value: unknown): HandedTrack | null {
   const track = readDeviceTrack(value);
   if (!track || !isRecord(value)) return null;
   const duration = finite(value.duration);
+  const level = finite(value.level);
   const albumHref = text(value.albumHref, 1000);
   return {
     trackId: track.trackId,
@@ -197,6 +199,7 @@ export function readHandedTrack(value: unknown): HandedTrack | null {
     ...(track.cover ? { cover: track.cover } : {}),
     ...(track.songId ? { songId: track.songId } : {}),
     ...(duration !== null && duration > 0 ? { duration } : {}),
+    ...(level !== null && level > 0 && level < 1 ? { level } : {}),
   };
 }
 

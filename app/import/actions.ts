@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { type CoverProgress, findCoversAfterImport, getCoverProgress, startCoverSearch } from "@/lib/covers";
 import { withoutKnownPlays } from "@/lib/dedupe";
+import { recordError } from "@/lib/errors";
 import { FILE_BATCH, type FileListen, MAX_TEXT } from "@/lib/file-import";
 import { importListens } from "@/lib/imports";
 import { deleteValues, keys, takeLock } from "@/lib/kv";
 import { getLastfmProgress, type LastfmProgress, runLastfmImport, startLastfmImport } from "@/lib/lastfm";
-import { ImportError, importFromListenBrainz, MAX_LISTENS_PER_IMPORT } from "@/lib/listenbrainz";
+import { finishListenBrainzImport, ImportError, startListenBrainzImport } from "@/lib/listenbrainz";
 import { requireUserId } from "@/lib/session";
 
 export type ImportFormState = {
@@ -23,18 +24,30 @@ export async function runImport(_previous: ImportFormState, formData: FormData):
   if (!listenBrainzUser) return { error: "Enter your ListenBrainz username." };
 
   try {
-    const result = await importFromListenBrainz(userId, listenBrainzUser);
+    const run = await startListenBrainzImport(userId, listenBrainzUser);
+    if (!run.done) {
+      after(async () => {
+        try {
+          await finishListenBrainzImport(userId, run);
+        } catch (error) {
+          await recordError("ListenBrainz import", error);
+        }
+        const covers = await startCoverSearch(userId);
+        if (covers.total > 0) await findCoversAfterImport(userId, covers);
+      });
+      return {
+        listenBrainzUser,
+        message: `Imported ${run.imported.toLocaleString("en")} new listens so far. Older ones keep arriving in the background. Press Import again later to make sure nothing is missing.`,
+      };
+    }
     const progress = await startCoverSearch(userId);
     if (progress.total > 0) after(() => findCoversAfterImport(userId, progress));
     revalidatePath("/import");
 
-    if (result.imported === 0) return { listenBrainzUser, message: "No new listens since the last import." };
-    const truncated = result.truncated
-      ? ` Only the newest ${MAX_LISTENS_PER_IMPORT.toLocaleString("en")} were imported.`
-      : "";
+    if (run.imported === 0) return { listenBrainzUser, message: "No new listens since the last import." };
     return {
       listenBrainzUser,
-      message: `Imported ${result.imported.toLocaleString("en")} listens, ${result.catalogNodesCreated} new artists and tracks.${truncated}`,
+      message: `Imported ${run.imported.toLocaleString("en")} listens, ${run.catalogNodesCreated} new artists and tracks.`,
     };
   } catch (error) {
     if (error instanceof ImportError) return { listenBrainzUser, error: error.message };

@@ -3,9 +3,9 @@ import { shiftMonth } from "./history";
 import { getValue, keys, setValue } from "./kv";
 import { userMonths as playMonths } from "./months";
 import { sql } from "./postgres";
+import { DEFAULT_SONG_MS } from "./stats";
 import { addDays, localDay, startOfDay, TIME_ZONE } from "./time";
 
-const DEFAULT_SONG_MS = 210_000;
 const CACHE_SECONDS = 24 * 60 * 60;
 const TOP = 5;
 

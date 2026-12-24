@@ -1,4 +1,5 @@
 import { type DeviceState, MOST_UP_NEXT } from "./devices";
+import { levelAt } from "./levelling";
 import { type Repeat, songLength } from "./play-queue";
 import { albumPage, artistPage, handed, idleState, type PlayerTrack } from "./player-tracks";
 
@@ -32,10 +33,12 @@ export type LocalPlayback = {
 
 const HAVE_CURRENT_DATA = 2;
 
-export function handedWindow(inPlayOrder: PlayerTrack[], index: number) {
+export function handedWindow(inPlayOrder: PlayerTrack[], index: number, levelling: boolean) {
   const from = Math.max(0, index - HAND_BACK_BEFORE);
   return {
-    tracks: inPlayOrder.slice(from, from + MOST_HANDED).map(handed),
+    tracks: inPlayOrder
+      .slice(from, from + MOST_HANDED)
+      .map((track, at) => handed(track, levelAt(inPlayOrder, from + at, levelling))),
     position: index - from,
   };
 }
@@ -79,8 +82,12 @@ export function localDeviceState(local: LocalPlayback): DeviceState {
   };
 }
 
-export function handOffQueue(local: Pick<LocalPlayback, "tracks" | "order" | "position">, time: number) {
+export function handOffQueue(
+  local: Pick<LocalPlayback, "tracks" | "order" | "position">,
+  time: number,
+  levelling: boolean,
+) {
   const inPlayOrder = local.order.map((index) => local.tracks[index]).filter(Boolean);
   if (inPlayOrder.length === 0) return null;
-  return { ...handedWindow(inPlayOrder, local.position), time, playing: true };
+  return { ...handedWindow(inPlayOrder, local.position, levelling), time, playing: true };
 }

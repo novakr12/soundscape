@@ -5,11 +5,12 @@ import { MonthlyPlaysChart } from "@/components/stats-charts";
 import { visibleFollowing } from "@/lib/feed";
 import { getNavidrome } from "@/lib/navidrome";
 import { requireUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { formatListeningTime, localDay } from "@/lib/time";
 import { getViewpoint } from "@/lib/viewpoint";
 import Discoveries from "./discoveries";
 import ShareCard from "./share-card";
-import ViewpointSummary, { plural } from "./viewpoint-summary";
+import ViewpointSummary from "./viewpoint-summary";
 import YearPlaylist from "./year-playlist";
 
 export const metadata: Metadata = { title: "Viewpoint · Soundscape" };

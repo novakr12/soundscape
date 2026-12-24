@@ -63,6 +63,8 @@ fi
 
 export DATABASE_URL="postgres://soundscape:soundscape@127.0.0.1:${HOST_PORT}/soundscape"
 export AUTH_SECRET="local-api-test-secret-not-for-production"
+export LASTFM_API_KEY="local-api-test-key"
+export LASTFM_SHARED_SECRET="local-api-test-secret"
 export BASE_URL="http://127.0.0.1:${APP_PORT}"
 
 npm run db:init

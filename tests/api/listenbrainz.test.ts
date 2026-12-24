@@ -143,6 +143,74 @@ describe("POST /1/submit-listens", () => {
     assert.deepEqual(imported.map((play) => play.playedAt.getTime() / 1000).sort(), timestamps);
   });
 
+  it("stores an exact resend only once and still answers ok", async () => {
+    const at = Math.floor(Date.now() / 1000) - 3 * 60 * 60;
+    const batch = { listen_type: "import", payload: [listen("Resent", at), listen("Resent", at + 30)] };
+    assert.equal((await submit(batch)).status, 200);
+    const again = await submit(batch);
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { status: "ok" });
+    assert.equal(await listenCount("Resent"), 2);
+
+    const mixed = { listen_type: "import", payload: [listen("Resent", at), listen("Resent", at + 60)] };
+    assert.equal((await submit(mixed)).status, 200);
+    assert.equal(await listenCount("Resent"), 3);
+  });
+
+  it("stores a listen once when the same request arrives several times at once", async () => {
+    const single = { listen_type: "single", payload: [listen("Raced", Math.floor(Date.now() / 1000) - 7200)] };
+    const answers = await Promise.all(Array.from({ length: 6 }, () => submit(single)));
+    assert.deepEqual(
+      answers.map((answer) => answer.status),
+      Array(6).fill(200),
+    );
+    assert.equal(await listenCount("Raced"), 1);
+  });
+
+  it("recognises a resend of a name that is too long to keep whole", async () => {
+    const title = "Long ".repeat(80);
+    const single = { listen_type: "single", payload: [listen(title, Math.floor(Date.now() / 1000) - 7200)] };
+    assert.equal((await submit(single)).status, 200);
+    assert.equal((await submit(single)).status, 200);
+    assert.equal(await listenCount(title.slice(0, 300)), 1);
+  });
+
+  it("queues late plays from Soundscape's own apps for Last.fm, but not other imports or resends", async (t) => {
+    await sql`
+      INSERT INTO lastfm_scrobbling (user_id, lastfm_user, session_key, needs_reconnect)
+      VALUES (${userId}, 'lfm', 'x', true)`;
+    const at = Math.floor(Date.now() / 1000) - 5 * 60 * 60;
+    const from = (title: string, client?: string) => {
+      const each = listen(title, at);
+      return client
+        ? {
+            ...each,
+            track_metadata: {
+              ...each.track_metadata,
+              additional_info: { ...each.track_metadata.additional_info, submission_client: client },
+            },
+          }
+        : each;
+    };
+    const payload = [
+      from("From Desktop", "Soundscape Desktop"),
+      from("From Android", "Soundscape Android"),
+      from("From Elsewhere", "Other Player"),
+      from("From Nobody"),
+    ];
+    assert.equal((await submit({ listen_type: "import", payload })).status, 200);
+    assert.equal((await submit({ listen_type: "import", payload })).status, 200);
+    let queued: string[] = [];
+    for (let i = 0; i < 40 && queued.length < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      queued = (await sql`SELECT title FROM lastfm_queue WHERE user_id = ${userId} ORDER BY title`).map(
+        (row) => row.title,
+      );
+    }
+    if (queued.length === 0) return t.skip("the server under test has no Last.fm key");
+    assert.deepEqual(queued, ["From Android", "From Desktop"]);
+  });
+
   it("skips listens dated in the future", async () => {
     const nextYear = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
     const response = await submit({ listen_type: "single", payload: [listen("From The Future", nextYear)] });

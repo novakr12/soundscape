@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { deleteValues, keys } from "./kv";
-import { publishPlay, setListening } from "./live";
+import { publishPlay } from "./live";
 import { sql } from "./postgres";
 
 export type Play = {
@@ -34,7 +34,7 @@ export async function recordPlay(userId: string, trackId: string): Promise<Play 
   });
 
   const track = { trackId, title, artist, cover };
-  await Promise.all([setListening(userId, track), deleteValues(keys.listeningRecord(userId))]);
+  await deleteValues(keys.listeningRecord(userId));
   await publishPlay({ userId, ...track, playedAt: playedAt.toISOString() });
 
   return {

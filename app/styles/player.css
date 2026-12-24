@@ -480,34 +480,48 @@ main {
   gap: 0.25rem;
 }
 
-.lyrics-panel .lyrics {
+.lyrics-panel {
+  --lyrics-gap: 0.35rem;
+  --lyrics-size: 1.05rem;
+  --lyrics-height: 1.4;
+  --lyrics-pad-y: 0.25rem;
+  --lyrics-pad-x: 0.5rem;
+  --lyrics-radius: 6px;
+  --lyrics-glow: 9%;
+  --lyrics-weight: 600;
+}
+
+.lyrics {
   animation: fade-in 200ms ease-out;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  font-size: 1.05rem;
-  line-height: 1.4;
+  gap: var(--lyrics-gap);
+  font-size: var(--lyrics-size);
+  line-height: var(--lyrics-height);
 }
 
 .lyrics-panel .lyrics li {
   display: block;
 }
 
-.lyrics-panel .lyrics.synced li {
+.lyrics.synced li {
   position: relative;
   z-index: 0;
   color: var(--muted);
-  padding: 0.25rem 0.5rem;
-  margin: 0 -0.5rem;
+  padding: var(--lyrics-pad-y) var(--lyrics-pad-x);
+  margin: 0 calc(-1 * var(--lyrics-pad-x));
   transition: color 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lyrics-panel .lyrics.synced li::before {
+.lyrics.synced li::before {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 6px;
-  background-color: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-radius: var(--lyrics-radius);
+  background-color: color-mix(in srgb, var(--accent) var(--lyrics-glow), transparent);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -517,7 +531,7 @@ main {
     visibility 0s linear 320ms;
 }
 
-.lyrics-panel .lyrics.synced li:hover:not(.current)::before {
+.lyrics.synced li:hover:not(.current)::before {
   background-color: color-mix(in srgb, var(--muted) 10%, transparent);
   opacity: 1;
   visibility: visible;
@@ -526,7 +540,7 @@ main {
     visibility 0s;
 }
 
-.lyrics-panel .lyrics li button {
+.lyrics li button {
   display: block;
   width: 100%;
   padding: 0;
@@ -538,16 +552,16 @@ main {
   cursor: pointer;
 }
 
-.lyrics-panel .lyrics.synced li.sung {
+.lyrics.synced li.sung {
   color: color-mix(in srgb, var(--muted) 45%, transparent);
 }
 
-.lyrics-panel .lyrics.synced li.current {
+.lyrics.synced li.current {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--lyrics-weight);
 }
 
-.lyrics-panel .lyrics.synced li.current::before {
+.lyrics.synced li.current::before {
   opacity: 1;
   visibility: visible;
   transition:

@@ -29,3 +29,4 @@ compose exec -T postgres psql -q -U soundscape -d soundscape -c \
   "INSERT INTO kv (key, value) VALUES ('backup:last', to_jsonb('$last'::text)) ON CONFLICT (key) DO UPDATE SET value = excluded.value" \
   > /dev/null || true
 echo "Backup written to $archive ($(du -h "$archive" | cut -f1))"
+echo "Also keep AUTH_SECRET from .env, it isn't in the backup. Without it, saved server logins have to be entered again."

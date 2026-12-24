@@ -495,15 +495,6 @@ export async function canStream(userId: string, partyId: string, songId: string)
   return party.songs.includes(songId) ? party.hostId : null;
 }
 
-export async function partyHostFor(userId: string, partyId: string): Promise<string | null> {
-  const party = await openParty(partyId);
-  if (!party) return null;
-  if (party.hostId === userId) return party.hostId;
-  const [member] = await sql`
-    SELECT 1 FROM party_members WHERE party_id = ${partyId} AND user_id = ${userId} AND left_at IS NULL`;
-  return member ? party.hostId : null;
-}
-
 export async function partyCoverHostFor(userId: string, partyId: string, coverArt: string): Promise<string | null> {
   const party = await openParty(partyId);
   if (!party) return null;

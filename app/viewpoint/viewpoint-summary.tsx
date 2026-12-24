@@ -2,14 +2,11 @@ import AlbumList from "@/components/album-list";
 import Cover from "@/components/cover";
 import { ArtistLink, SongLink } from "@/components/music-links";
 import PlayAllButton from "@/components/play-all-button";
+import { plural } from "@/lib/text";
 import type { MonthViewpoint, Viewpoint } from "@/lib/viewpoint";
 
 const dayLabel = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-
-export function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export default function ViewpointSummary({ viewpoint: scape }: { viewpoint: Viewpoint | MonthViewpoint }) {
   const streak = scape.longestStreak;

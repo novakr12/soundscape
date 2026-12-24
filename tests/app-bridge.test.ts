@@ -6,7 +6,6 @@ import {
   nativeDevice,
   nativePort,
   readCommand,
-  readHandBack,
   remoteBridgeState,
   remoteCommand,
   savedVolume,
@@ -43,52 +42,6 @@ describe("bridgeTracks", () => {
 
   it("plays everything at full level when levelling is off", () => {
     assert.ok(bridgeTracks(album, false).every((track) => track.level === 1));
-  });
-});
-
-describe("readHandBack", () => {
-  it("accepts a position inside the queue", () => {
-    assert.deepEqual(readHandBack({ position: 1, time: 12.5, playing: true }, 3), {
-      position: 1,
-      time: 12.5,
-      playing: true,
-      tracks: null,
-      at: null,
-    });
-    assert.deepEqual(readHandBack({ position: 0, time: -4 }, 3), {
-      position: 0,
-      time: 0,
-      playing: false,
-      tracks: null,
-      at: null,
-    });
-    assert.equal(
-      readHandBack({ position: 1, time: 12.5, playing: true, at: 1_700_000_000_000 }, 3)?.at,
-      1_700_000_000_000,
-    );
-    assert.equal(readHandBack({ position: 1, time: 12.5, playing: true, at: "soon" }, 3)?.at, null);
-  });
-
-  it("takes a new queue the app was given while it played", () => {
-    const tracks = [
-      { trackId: "a", title: "One", artist: "Band" },
-      { trackId: "b", title: "Two", artist: "Band", songId: "nav-2", duration: 200 },
-      { trackId: "c", title: "Three", artist: "Band" },
-      { trackId: "d", title: "Four", artist: "Band" },
-    ];
-    const back = readHandBack({ position: 3, time: 5, playing: true, tracks }, 1);
-    assert.equal(back?.position, 3);
-    assert.equal(back?.tracks?.length, 4);
-    assert.deepEqual(back?.tracks?.[1], { trackId: "b", title: "Two", artist: "Band", songId: "nav-2", duration: 200 });
-    assert.equal(readHandBack({ position: 4, tracks }, 9), null);
-    assert.equal(readHandBack({ position: 0, tracks: [] }, 9), null);
-  });
-
-  it("refuses anything else", () => {
-    assert.equal(readHandBack({ position: 3, time: 0, playing: true }, 3), null);
-    assert.equal(readHandBack({ position: 1.5 }, 3), null);
-    assert.equal(readHandBack("1", 3), null);
-    assert.equal(readHandBack(null, 3), null);
   });
 });
 

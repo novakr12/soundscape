@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { openLiveSource } from "@/lib/live-source";
 
 type UseLiveRefreshOptions = {
   fallbackSeconds: number;
@@ -37,32 +38,33 @@ export function useLiveRefresh(
       }, 300);
     };
 
-    const source = new EventSource(url);
-    source.onopen = () => handlersRef.current.onOpen?.();
-    source.onerror = () => handlersRef.current.onError?.();
-    if (listenMessage) {
-      source.onmessage = (event) => {
-        if (handlersRef.current.onMessage?.(event) !== false) refreshSoon();
-      };
-    }
-    const eventNames = eventsKey ? eventsKey.split("\0") : [];
-    for (const name of eventNames) {
-      source.addEventListener(name, refreshSoon);
-    }
+    const live = openLiveSource(url, (source) => {
+      source.onopen = () => handlersRef.current.onOpen?.();
+      source.onerror = () => handlersRef.current.onError?.();
+      if (listenMessage) {
+        source.onmessage = (event) => {
+          if (handlersRef.current.onMessage?.(event) !== false) refreshSoon();
+        };
+      }
+      const eventNames = eventsKey ? eventsKey.split("\0") : [];
+      for (const name of eventNames) {
+        source.addEventListener(name, refreshSoon);
+      }
+    });
 
     const onVisibility = () => {
-      if (!document.hidden && (missed || source.readyState !== EventSource.OPEN)) {
+      if (!document.hidden && (missed || !live.isOpen())) {
         refreshSoon();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     const fallback = setInterval(() => {
-      if (!document.hidden && source.readyState !== EventSource.OPEN) router.refresh();
+      if (!document.hidden && !live.isOpen()) router.refresh();
     }, fallbackSeconds * 1000);
 
     return () => {
-      source.close();
+      live.close();
       clearInterval(fallback);
       clearTimeout(pending);
       document.removeEventListener("visibilitychange", onVisibility);

@@ -1,8 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { HandBack } from "@/lib/app-bridge";
-import { gainLevel, playingAnAlbum } from "@/lib/levelling";
+import { levelAt } from "@/lib/levelling";
 import {
   compactTracks,
   countsAsPlay,
@@ -18,11 +17,13 @@ import {
   type Shortcut,
   shuffleAfter,
   shuffleAll,
+  shuffledPart,
   startingWith,
   unshuffle,
 } from "@/lib/play-queue";
 import { applyTrackInfo, handed, type PlayerTrack, savedTrack, sourceFor, type TrackInfo } from "@/lib/player-tracks";
 import type { RadioSeed } from "@/lib/radio";
+import { serverAnswers } from "@/lib/server-answers";
 import { type PartyControls, useParty } from "./listening-party";
 import { PlayerBar } from "./player-bar";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
@@ -30,7 +31,6 @@ import { PlayerOverlays } from "./player-overlays";
 import { announceNowPlaying, countPlay } from "./player-requests";
 import type { Sleep } from "./sleep-timer";
 import { type AudioDeckCallbacks, unloadAudio, useAudioDeck } from "./use-audio-deck";
-import { useHandBack } from "./use-hand-back";
 import { useMediaSession } from "./use-media-session";
 import { usePlayMode } from "./use-play-mode";
 import { usePlayQueue } from "./use-play-queue";
@@ -51,6 +51,7 @@ type PlayerContextValue = {
   play: (track: PlayerTrack) => void;
   playAll: (tracks: PlayerTrack[], start?: number) => void;
   playFrom: (tracks: PlayerTrack[], chosen: number) => void;
+  claimPlay: () => () => boolean;
   next: () => void;
   previous: () => void;
   shuffle: boolean;
@@ -68,6 +69,8 @@ type PlayerContextValue = {
 
 const RESTART_AFTER_SECONDS = 3;
 const ANNOUNCE_AGAIN_AFTER_MS = 60_000;
+const ASK_SERVER_AGAIN_MS = 3000;
+const RETRY_AGAIN_AFTER_SECONDS = 10;
 
 type Actions = Omit<PlayerContextValue, "current" | "queue" | "position" | "shuffle" | "repeat" | "radio" | "party">;
 
@@ -110,10 +113,12 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const { options, optionsRef } = usePlayerOptions();
   const [sleep, setSleep] = useState<Sleep>(null);
   const sleepRef = useRef<Sleep>(null);
-  const level = options.levelling ? gainLevel(current?.gain, playingAnAlbum(queue, position)) : 1;
-  const bridge = useRef<(back: HandBack) => boolean>(() => false);
+  const level = levelAt(queue, position, options.levelling);
   const stopRadioRef = useRef<() => void>(() => {});
   const skip = useRef({
+    play: () => {},
+    pause: () => {},
+    toggle: () => {},
     next: () => {},
     previous: () => {},
     ended: () => {},
@@ -129,9 +134,13 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [fullKnown, setFullKnown] = useState(true);
+  const [waiting, setWaiting] = useState(false);
   const playing = useRef(0);
   const fellBack = useRef(false);
   const autoplay = useRef(false);
+  const lost = useRef<{ at: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const retryFrom = useRef(0);
+  const plays = useRef(0);
   const listen = useRef({ full: false, heard: 0, last: null as number | null, counted: false });
   const pendingTime = useRef(0);
   const blocked = useRef(false);
@@ -178,13 +187,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     optionsRef,
     sleepRef,
     playing,
-    fellBack,
     autoplay,
     blocked,
     callbacksRef: deckCallbacks,
   });
-
-  const { handing, quietly, endHandBack } = useHandBack(audioRef, pendingTime);
 
   const actions = useRef<Actions>(null as unknown as Actions);
   const steady = useMemo<Actions>(
@@ -192,6 +198,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       play: (track) => actions.current.play(track),
       playAll: (list, first) => actions.current.playAll(list, first),
       playFrom: (list, chosen) => actions.current.playFrom(list, chosen),
+      claimPlay: () => actions.current.claimPlay(),
       next: () => actions.current.next(),
       previous: () => actions.current.previous(),
       toggleShuffle: () => actions.current.toggleShuffle(),
@@ -224,6 +231,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function listenAfresh() {
+    retryFrom.current = 0;
     listen.current = { full: listen.current.full, heard: 0, last: null, counted: false };
   }
 
@@ -232,8 +240,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (!audio) return;
     if (audio.currentTime > RESTART_AFTER_SECONDS || positionRef.current === 0) {
       listenAfresh();
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
+      resume(0);
       return;
     }
     moveTo(positionRef.current - 1);
@@ -291,6 +298,29 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (at >= 0 && at < orderRef.current.length) moveTo(at);
   }
 
+  function resume(from?: number) {
+    const audio = audioRef.current;
+    const track = currentTrack();
+    if (!audio || !track) return;
+    if (audio.error || lost.current) {
+      start(track, true, from ?? lost.current?.at ?? 0, from === undefined && lost.current !== null);
+      return;
+    }
+    if (from !== undefined) audio.currentTime = from;
+    audio.play().catch(noteBlocked);
+  }
+
+  function pause() {
+    autoplay.current = false;
+    setWaiting(false);
+    audioRef.current?.pause();
+  }
+
+  function toggle() {
+    if (audioRef.current?.paused && !(lost.current && autoplay.current)) resume();
+    else pause();
+  }
+
   function noteBlocked(cause: unknown) {
     if ((cause as { name?: unknown } | null)?.name !== "NotAllowedError") return;
     blocked.current = true;
@@ -305,11 +335,11 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     positionRef,
     pendingTime,
     blocked,
+    optionsRef,
     shuffleRef,
     repeatRef,
     sleepRef,
     queueShape,
-    bridge,
     arrange,
     start,
     stopRadio: () => stopRadioRef.current(),
@@ -323,8 +353,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     next,
     previous,
     currentTrack,
-    noteBlocked,
-    quietly,
+    resume,
+    pause,
+    toggle,
+    onSteered: setError,
   });
 
   const {
@@ -338,6 +370,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     here,
     away,
     sendTo,
+    steer,
     begin,
     moveMusicTo,
     pullHere,
@@ -352,6 +385,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   partyRef.current = party;
   const remoteKeys = useRef<(shortcut: Shortcut) => boolean>(() => false);
   const keyHandlers = useRef<PlayerKeyHandlers>({
+    toggle: () => {},
     next: () => {},
     previous: () => {},
     toggleShuffle: () => {},
@@ -374,9 +408,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     positionRef,
     repeatRef,
     optionsRef,
-    handing,
     skip,
-    handBack: bridge,
   });
   useSavedQueue(tracks, order, position, audioRef, pendingTime);
 
@@ -388,6 +420,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   useEffect(() => {
     skip.current.restore();
+    return () => clearTimeout(lost.current?.timer);
   }, []);
 
   function announce() {
@@ -424,6 +457,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   function play(track: PlayerTrack) {
     stopRadioRef.current();
+    plays.current++;
     begin([track], [0], 0);
   }
 
@@ -437,6 +471,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
         : startingWith(chosen, shuffleAll(list.length))
       : inOrder(list.length);
     const index = shuffleRef.current ? 0 : chosen;
+    plays.current++;
     begin(list, listOrder, index);
   }
 
@@ -444,12 +479,23 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (list.length === 0) return;
     stopRadioRef.current();
     const at = Math.min(Math.max(chosen, 0), list.length - 1);
+    plays.current++;
+    if (shuffleRef.current) {
+      const { picked, order: listOrder } = shuffledPart(list.length, at);
+      begin(
+        picked.map((index) => list[index]),
+        listOrder,
+        0,
+      );
+      return;
+    }
     const { from, to } = queueWindow(list.length, at);
-    const part = list.slice(from, to);
-    const index = at - from;
-    const listOrder = shuffleRef.current ? startingWith(index, shuffleAll(part.length)) : inOrder(part.length);
-    const startPos = shuffleRef.current ? 0 : index;
-    begin(part, listOrder, startPos);
+    begin(list.slice(from, to), inOrder(to - from), at - from);
+  }
+
+  function claimPlay() {
+    const mine = ++plays.current;
+    return () => mine === plays.current;
   }
 
   function listened() {
@@ -523,11 +569,15 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   function enqueue(input: PlayerTrack | PlayerTrack[], nextUp: boolean) {
     const list = Array.isArray(input) ? input : [input];
     if (list.length === 0) return;
-    const ordered = nextUp && list.length > 1 ? [...list].reverse() : list;
+    const added = list.map((track, at) => ({
+      track,
+      handed: handed(track, levelAt(list, at, optionsRef.current.levelling)),
+    }));
+    const ordered = nextUp ? added.reverse() : added;
     if (inPartyAsGuest()) {
       (async () => {
-        for (const track of ordered) {
-          const problem = await partyRef.current.add(handed(track), nextUp);
+        for (const each of ordered) {
+          const problem = await partyRef.current.add(each.handed, nextUp);
           if (problem) {
             setError(problem);
             break;
@@ -539,10 +589,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const target = away.current.device;
     if (target) {
       (async () => {
-        for (const [at, track] of ordered.entries()) {
-          const failure = await sendTo(target, { do: "enqueue", track: handed(track), next: nextUp });
+        for (const [at, each] of ordered.entries()) {
+          const failure = await sendTo(target, { do: "enqueue", track: each.handed, next: nextUp });
           if (failure) {
-            const left = ordered.slice(at);
+            const left = ordered.slice(at).map(({ track }) => track);
             queueHere(nextUp ? left.reverse() : left, nextUp);
             break;
           }
@@ -582,18 +632,27 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (device) away.current.send({ do: "repeat", mode: nextMode });
   }
 
-  function start(track: PlayerTrack, shouldPlay = true, at = 0) {
+  function stopWaiting() {
+    clearTimeout(lost.current?.timer);
+    lost.current = null;
+    setWaiting(false);
+  }
+
+  function start(track: PlayerTrack, shouldPlay = true, at = 0, again = false) {
     stopCrossfade();
     stopSleepFade();
     clearTrackTimers();
-    endHandBack();
+    stopWaiting();
     const audio = audioElement();
     if (!audio) return;
     const id = ++playing.current;
     if (shouldPlay) setFollowing(null);
     fellBack.current = false;
     autoplay.current = shouldPlay;
-    listen.current = { full: false, heard: 0, last: null, counted: false };
+    retryFrom.current = again ? listen.current.heard + RETRY_AGAIN_AFTER_SECONDS : 0;
+    listen.current = again
+      ? { ...listen.current, full: false, last: null }
+      : { full: false, heard: 0, last: null, counted: false };
     setError(null);
     setFullKnown(Boolean(track.songId));
     describe(track, Boolean(track.songId));
@@ -671,19 +730,51 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   function failed() {
     const audio = audioRef.current;
+    if (!audio || lost.current) return;
+    const cut =
+      audio.error?.code === MediaError.MEDIA_ERR_NETWORK &&
+      !fellBack.current &&
+      listen.current.heard >= retryFrom.current;
+    lost.current = { at: fellBack.current ? 0 : pendingTime.current || audio.currentTime };
+    if (fallingAsleep()) pause();
+    setWaiting(autoplay.current);
+    recover(playing.current, cut);
+  }
+
+  async function recover(id: number, again: boolean) {
+    const answers = await serverAnswers();
+    const audio = audioRef.current;
     const track = currentTrack();
-    if (!track || !audio) return;
+    if (id !== playing.current || !lost.current || !audio || !track) return;
+    if (!audio.error && audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      stopWaiting();
+      setError(null);
+      return;
+    }
+    if (!answers) {
+      setError("Connection lost. The song goes on when the server answers again.");
+      lost.current.timer = setTimeout(() => recover(id, true), ASK_SERVER_AGAIN_MS);
+      return;
+    }
+    if (again) {
+      start(track, autoplay.current, lost.current.at, true);
+      return;
+    }
+    stopWaiting();
     if (!fellBack.current) {
       fellBack.current = true;
       setFullKnown(true);
       describe(track, false);
       audio.src = `/api/preview/${encodeURIComponent(track.trackId)}`;
-      if (autoplay.current) audio.play().catch(() => {});
+      if (!autoplay.current) return;
+      audio.play().catch(() => {});
+      watchLoading(id);
       return;
     }
     setError("Can't play this song right now");
     if (!autoplay.current) return;
-    scheduleSkip(playing.current);
+    audio.pause();
+    scheduleSkip(id);
   }
 
   const nextGuarded = () => {
@@ -693,7 +784,9 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (!onlyHost()) previous();
   };
   const jumpToGuarded = (at: number) => {
-    if (!onlyHost()) jumpTo(at);
+    if (onlyHost()) return;
+    plays.current++;
+    jumpTo(at);
   };
   const removeGuarded = (at: number) => {
     if (!onlyHost()) remove(at);
@@ -715,8 +808,10 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     onClearSleep: () => chooseSleep(null),
     onHandOver: (track, index) => {
       arrange(tracksRef.current, orderRef.current, index);
+      stopWaiting();
       const id = ++playing.current;
       fellBack.current = false;
+      retryFrom.current = 0;
       autoplay.current = true;
       pendingTime.current = 0;
       listen.current = { full: false, heard: 0, last: null, counted: false };
@@ -729,6 +824,9 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   };
 
   skip.current = {
+    play: resume,
+    pause,
+    toggle,
     next: nextGuarded,
     previous: previousGuarded,
     ended,
@@ -739,9 +837,13 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     finish: finishEarly,
     announce,
     refill,
-    sleep: fallAsleep,
+    sleep: () => {
+      if (lost.current) pause();
+      fallAsleep();
+    },
   };
   keyHandlers.current = {
+    toggle,
     next: nextGuarded,
     previous: previousGuarded,
     toggleShuffle,
@@ -766,6 +868,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       leavePartyFirst();
       playFrom(list, chosen);
     },
+    claimPlay,
     next: nextGuarded,
     previous: previousGuarded,
     toggleShuffle,
@@ -836,7 +939,9 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
             activeAudio={activeAudio}
             remoteKeys={remoteKeys}
             tellNative={tellNative}
-            sendTo={sendTo}
+            steer={steer}
+            error={error}
+            onDismissError={() => setError(null)}
             pullHere={pullHere}
             moveMusicTo={moveMusicTo}
             setFollowing={setFollowing}
@@ -855,6 +960,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
             setShowShortcuts={setShowShortcuts}
             togglePanel={togglePanel}
             onlyHost={onlyHost}
+            waiting={waiting}
+            onToggle={toggle}
             onShuffle={toggleShuffle}
             onPrevious={previousGuarded}
             onNext={nextGuarded}
@@ -882,6 +989,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
             onSleep={chooseSleep}
             live={audioRef}
             holder={holderRef}
+            waiting={waiting}
+            onToggle={toggle}
             onShuffle={toggleShuffle}
             onPrevious={previousGuarded}
             onNext={nextGuarded}

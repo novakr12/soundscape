@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { fillCoversFromNavidrome, forgetNavidromeCovers } from "@/lib/covers";
+import { fillCoversFromNavidrome, forgetNavidromeCovers, refillCovers } from "@/lib/covers";
 import { JellyfinError, removeJellyfin, saveJellyfin } from "@/lib/jellyfin";
 import { removeLastfmScrobbling } from "@/lib/lastfm-scrobble";
 import { NavidromeError, removeNavidrome, saveNavidrome } from "@/lib/navidrome";
@@ -64,6 +64,7 @@ export async function disconnectNavidrome() {
   const userId = await requireUserId();
   await removeNavidrome(userId);
   await forgetNavidromeCovers(userId);
+  after(() => refillCovers(userId));
   revalidatePath("/connect");
   revalidatePath("/mixes");
 }

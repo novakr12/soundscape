@@ -10,6 +10,7 @@ import { getFeed, visibleFollowing } from "@/lib/feed";
 import { type LeaderboardRow, weeklyLeaderboard } from "@/lib/leaderboard";
 import { getListeningNow } from "@/lib/live";
 import { requireUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { formatListeningTime, formatTimeAgo } from "@/lib/time";
 import { existingIds } from "@/lib/tracks";
 
@@ -21,10 +22,6 @@ function UserLink({ userId }: { userId: string }) {
       <strong>{userId}</strong>
     </Link>
   );
-}
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
 }
 
 function Leaderboard({ rows, viewer }: { rows: LeaderboardRow[]; viewer: string }) {

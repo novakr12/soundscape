@@ -190,6 +190,15 @@ describe("device commands", () => {
     assert.equal(readDeviceCommand({ do: "enqueue" }), null);
   });
 
+  it("keeps the level of a handed-over song only when it lowers the volume", () => {
+    const levelOf = (level: unknown) => {
+      const command = readDeviceCommand({ do: "enqueue", track: { ...song, level } });
+      return command?.do === "enqueue" ? command.track.level : null;
+    };
+    assert.equal(levelOf(0.631), 0.631);
+    for (const refused of [0, 1, 1.5, -1, Number.NaN, "0.5", null]) assert.equal(levelOf(refused), undefined);
+  });
+
   it("reads a handed-over queue", () => {
     const command = readDeviceCommand({
       do: "take",

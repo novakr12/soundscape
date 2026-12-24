@@ -47,7 +47,7 @@ function typing(target: EventTarget | null) {
 
 export default function Finder({ username, admin }: { username: string | null; admin: boolean }) {
   const router = useRouter();
-  const { play, playFrom, playNext, addToQueue } = usePlayerActions();
+  const { play, playFrom, claimPlay, playNext, addToQueue } = usePlayerActions();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -236,6 +236,7 @@ export default function Finder({ username, admin }: { username: string | null; a
     if (item.album && action !== "open") {
       const target = item.album;
       const fallbackHref = item.href;
+      const stillWanted = action === "play" ? claimPlay() : () => true;
       close();
       const params = target.node
         ? new URLSearchParams({ node: target.node })
@@ -250,6 +251,7 @@ export default function Finder({ username, admin }: { username: string | null; a
               ...(track.cover ? { cover: track.cover } : {}),
               ...(track.duration != null ? { duration: track.duration } : {}),
             }));
+          if (!stillWanted()) return;
           if (tracks.length === 0) {
             if (fallbackHref) router.push(fallbackHref);
             return;
@@ -259,7 +261,7 @@ export default function Finder({ username, admin }: { username: string | null; a
           else if (action === "queue") addToQueue(tracks);
         })
         .catch(() => {
-          if (fallbackHref) router.push(fallbackHref);
+          if (fallbackHref && stillWanted()) router.push(fallbackHref);
         });
       return;
     }

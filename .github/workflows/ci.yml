@@ -53,6 +53,8 @@ jobs:
     env:
       DATABASE_URL: postgres://soundscape:soundscape@localhost:5432/soundscape
       AUTH_SECRET: ci-only-secret-not-used-anywhere-else
+      LASTFM_API_KEY: ci-only-key
+      LASTFM_SHARED_SECRET: ci-only-secret
       BASE_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v5

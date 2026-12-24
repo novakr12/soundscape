@@ -22,18 +22,10 @@ import { getSong } from "@/lib/navidrome-library";
 import { sql } from "@/lib/postgres";
 import { routeParam } from "@/lib/route-param";
 import { currentUserId } from "@/lib/session";
+import { plural, songClock } from "@/lib/text";
 import { getAlsoPlayed, getTrack, getTrackPlaysPerDay, getYourPlays } from "@/lib/tracks";
 
 type Props = { params: Promise<{ trackId: string }>; searchParams?: Promise<{ play?: string; song?: string }> };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
-
-function duration(ms: number) {
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
 
 async function navidromeTrackFallback(viewer: string | null, songParam: string | undefined) {
   if (!viewer || !songParam || !isSongId(songParam)) return null;
@@ -129,7 +121,7 @@ export default async function TrackPage({ params, searchParams }: Props) {
                   )}
                 </>
               )}
-              {durationMs && <span className="muted"> · {duration(durationMs)}</span>}
+              {durationMs && <span className="muted"> · {songClock(Math.round(durationMs / 1000))}</span>}
             </p>
             {autoplay && <AutoPlay track={playerTrack} />}
             <div className="export-buttons">
@@ -191,7 +183,7 @@ export default async function TrackPage({ params, searchParams }: Props) {
                 <Link href={`/album/${encodeURIComponent(album.albumId)}`}>{album.title}</Link>
               </>
             )}
-            {track.durationMs && <span className="muted"> · {duration(track.durationMs)}</span>}
+            {track.durationMs && <span className="muted"> · {songClock(Math.round(track.durationMs / 1000))}</span>}
           </p>
           {viewer && autoplay && (
             <AutoPlay
@@ -217,7 +209,7 @@ export default async function TrackPage({ params, searchParams }: Props) {
                   ...(track.cover ? { cover: track.cover } : {}),
                 }}
               />
-              <LoveButton trackId={trackId} loved={loved} />
+              <LoveButton trackId={trackId} artist={track.artist} title={track.title} loved={loved} />
               {navidrome && (
                 <RadioButton seed={{ trackId }} label="Play this song, then similar songs from your Navidrome" />
               )}

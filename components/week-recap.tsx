@@ -1,11 +1,8 @@
 import Cover from "@/components/cover";
 import { ArtistLink, SongLink } from "@/components/music-links";
+import { plural } from "@/lib/text";
 import { formatListeningTime } from "@/lib/time";
 import type { WeekRecap } from "@/lib/week-recap";
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 function ordinal(rank: number) {
   const tens = rank % 100;

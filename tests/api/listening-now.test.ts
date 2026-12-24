@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { trackIdFor } from "../../lib/catalog";
 import { importListens } from "../../lib/imports";
-import { clearListening, getListening } from "../../lib/live";
+import { clearListening, getListening, setListening } from "../../lib/live";
 import { startSession } from "../../lib/sessions";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
@@ -45,5 +45,19 @@ describe("now playing from the Soundscape player", () => {
     assert.equal(listening?.trackId, trackId);
     assert.equal(listening?.title, "Known Song");
     assert.equal(listening?.artist, user.artist);
+  });
+
+  it("keeps the running entry when the play is counted", async () => {
+    const trackId = trackIdFor(user.artist, "Known Song");
+    await setListening(user.userId, { trackId, title: "Known Song", artist: user.artist }, 300_000);
+    const before = await getListening(user.userId);
+    const response = await fetch(`${BASE_URL}/api/play`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ trackId }),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(await getListening(user.userId), before);
+    assert.equal(before?.durationMs, 300_000);
   });
 });

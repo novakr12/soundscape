@@ -33,7 +33,8 @@ export default function RemoteBar({
   device,
   here = false,
   offset,
-  send,
+  error,
+  send: deliver,
   onPlayHere,
   onDevices,
   showDevices,
@@ -51,7 +52,8 @@ export default function RemoteBar({
   device: Device;
   here?: boolean;
   offset: number;
-  send: (command: DeviceCommand) => void;
+  error: string | null;
+  send: (command: DeviceCommand) => Promise<string | null>;
   onPlayHere: () => void;
   onDevices: () => void;
   showDevices: boolean;
@@ -82,6 +84,18 @@ export default function RemoteBar({
     setAsked((current) => reconcileAsked(current, device));
   }, [device]);
 
+  useEffect(() => {
+    if (!asked) return;
+    const timer = setTimeout(() => setAsked(null), GUESS_KEEP_MS);
+    return () => clearTimeout(timer);
+  }, [asked]);
+
+  async function send(command: DeviceCommand) {
+    if (!(await deliver(command))) return;
+    setAsked(null);
+    setGuess(null);
+  }
+
   const state = device.state;
   const track = state.track;
   const shown = shownPlayback(device, now + offset, guess, now);
@@ -89,16 +103,15 @@ export default function RemoteBar({
   const at = seeking ?? (length > 0 ? Math.min(shown.time, length) : shown.time);
   const shownVolume = volume ?? state.volume;
   if (shownVolume > 0) beforeMute.current = shownVolume;
-  const fresh = asked && now - asked.since < GUESS_KEEP_MS ? asked : null;
-  const shuffle = fresh?.shuffle ?? state.shuffle;
-  const repeat = fresh?.repeat ?? state.repeat;
+  const shuffle = asked?.shuffle ?? state.shuffle;
+  const repeat = asked?.repeat ?? state.repeat;
   const remoteSleep: Sleep =
     state.sleep?.kind === "song"
       ? { kind: "song" }
       : state.sleep?.kind === "time"
         ? { kind: "time", until: device.at - offset + state.sleep.left * 1000 }
         : null;
-  const sleep = fresh?.sleep !== undefined ? fresh.sleep : remoteSleep;
+  const sleep = asked?.sleep !== undefined ? asked.sleep : remoteSleep;
 
   const volumeReset = useResetTimer(2000);
   const seekLater = useLater((value) => {
@@ -136,7 +149,7 @@ export default function RemoteBar({
     if (shuffle === null) return;
     send({ do: "shuffle", on: !shuffle });
     const sentAt = Date.now();
-    setAsked({ ...fresh, shuffle: !shuffle, since: sentAt, sentAt: sentAt + offset });
+    setAsked({ ...asked, shuffle: !shuffle, since: sentAt, sentAt: sentAt + offset });
   }
 
   function cycleRepeat() {
@@ -144,7 +157,7 @@ export default function RemoteBar({
     const mode = nextRepeat(repeat);
     send({ do: "repeat", mode });
     const sentAt = Date.now();
-    setAsked({ ...fresh, repeat: mode, since: sentAt, sentAt: sentAt + offset });
+    setAsked({ ...asked, repeat: mode, since: sentAt, sentAt: sentAt + offset });
   }
 
   function chooseSleep(next: Sleep) {
@@ -152,7 +165,7 @@ export default function RemoteBar({
     else if (next.kind === "song") send({ do: "sleep", kind: "song" });
     else send({ do: "sleep", kind: "time", seconds: Math.max(1, Math.round((next.until - Date.now()) / 1000)) });
     const sentAt = Date.now();
-    setAsked({ ...fresh, sleep: next, since: sentAt, sentAt: sentAt + offset });
+    setAsked({ ...asked, sleep: next, since: sentAt, sentAt: sentAt + offset });
   }
 
   function toggle() {
@@ -175,7 +188,7 @@ export default function RemoteBar({
     setGuess({ playing: shown.playing, loading: shown.loading, time, since: sentAt, sentAt: sentAt + offset });
   }
 
-  keys.current = (shortcut) => {
+  const press = (shortcut: Shortcut) => {
     if (shortcut === "mute") {
       toggleMute();
       return true;
@@ -210,9 +223,13 @@ export default function RemoteBar({
     return true;
   };
 
+  keys.current = press;
+  const pressed = useRef(press);
+  pressed.current = press;
+
   useEffect(
     () => () => {
-      keys.current = () => false;
+      if (keys.current === pressed.current) keys.current = () => false;
     },
     [keys],
   );
@@ -300,6 +317,7 @@ export default function RemoteBar({
                 <span>Playing on {device.name}</span>
               </span>
             )}
+            {error && <span className="error">{error}</span>}
           </div>
           {track && <PlayerLove artist={track.artist} title={track.title} enabled={canLove} />}
         </div>

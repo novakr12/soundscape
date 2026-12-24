@@ -5,13 +5,16 @@ import { SEEK_STEP_SECONDS, type Shortcut, seekTarget, shortcutFor } from "@/lib
 import { VOLUME_KEY_STEP } from "@/lib/volume";
 
 const KEEPS_ITS_KEYS =
-  "input, textarea, select, button, audio, video, summary, [contenteditable]:not([contenteditable='false']), [role='slider'], [role='textbox'], [role='menuitem']";
+  "input, textarea, select, audio, video, [contenteditable]:not([contenteditable='false']), [role='slider'], [role='textbox'], [role='menuitem']";
 
-function keepsItsKeys(target: EventTarget | null) {
-  return target instanceof Element && target.closest(KEEPS_ITS_KEYS) !== null;
+const PRESSED_WITH_SPACE = "button, summary";
+
+function within(target: EventTarget | null, selector: string) {
+  return target instanceof Element ? target.closest<HTMLElement>(selector) : null;
 }
 
 export type PlayerKeyHandlers = {
+  toggle: () => void;
   next: () => void;
   previous: () => void;
   toggleShuffle: () => void;
@@ -32,7 +35,11 @@ export function usePlayerKeys(
 ) {
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || keepsItsKeys(event.target) || document.querySelector("dialog[open]") !== null) {
+      if (
+        event.defaultPrevented ||
+        within(event.target, KEEPS_ITS_KEYS) ||
+        document.querySelector("dialog[open]") !== null
+      ) {
         return;
       }
       const wanted = shortcutFor(event.key, {
@@ -40,7 +47,7 @@ export function usePlayerKeys(
         other: event.ctrlKey || event.metaKey || event.altKey,
         repeat: event.repeat,
       });
-      if (!wanted) return;
+      if (!wanted || (wanted === "toggle" && within(event.target, PRESSED_WITH_SPACE))) return;
       if (wanted === "help") {
         event.preventDefault();
         handlers.current.openHelp();
@@ -54,8 +61,7 @@ export function usePlayerKeys(
       if (!audio?.currentSrc || tracksRef.current.length === 0) return;
       event.preventDefault();
       if (wanted === "toggle") {
-        if (audio.paused) audio.play().catch(() => {});
-        else audio.pause();
+        handlers.current.toggle();
       } else if (wanted === "back" || wanted === "forward") {
         const step = wanted === "back" ? -SEEK_STEP_SECONDS : SEEK_STEP_SECONDS;
         audio.currentTime = seekTarget(audio.currentTime, step, audio.duration);
@@ -79,7 +85,16 @@ export function usePlayerKeys(
         handlers.current.toggleTheater();
       }
     };
+    const clicked = (event: MouseEvent) => {
+      if (event.detail > 0 && within(event.target, ".player, .theater")) {
+        within(event.target, PRESSED_WITH_SPACE)?.blur();
+      }
+    };
     window.addEventListener("keydown", pressed);
-    return () => window.removeEventListener("keydown", pressed);
+    window.addEventListener("click", clicked, true);
+    return () => {
+      window.removeEventListener("keydown", pressed);
+      window.removeEventListener("click", clicked, true);
+    };
   }, [audioRef, tracksRef, handlers, remote]);
 }

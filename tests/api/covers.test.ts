@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { trackIdFor } from "../../lib/catalog";
 import { coverUrl, fillCoversFromNavidrome, forgetNavidromeCovers, getCover } from "../../lib/covers";
+import { matchMissingTracks } from "../../lib/deezer";
 import { importListens } from "../../lib/imports";
 import { fetchCoverArt, getNavidrome, NavidromeBusy, saveNavidrome } from "../../lib/navidrome";
 import { sql } from "../../lib/postgres";
@@ -184,6 +185,41 @@ describe("covers from Navidrome", () => {
     assert.ok(trouble.most >= 2);
   });
 
+  it("doesn't let a silent Navidrome hold up other servers, and leaves it alone for a while", async () => {
+    const navidrome = await getNavidrome(user.userId);
+    assert.ok(navidrome);
+    let asked = 0;
+    const silent = createServer(() => {
+      asked++;
+    });
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const sleeping = { ...navidrome, url: `http://127.0.0.1:${(silent.address() as AddressInfo).port}` };
+    try {
+      const waiting = Promise.allSettled(Array.from({ length: 10 }, (_, i) => fetchCoverArt(sleeping, `mf-${i + 50}`)));
+      const started = Date.now();
+      assert.equal((await fetchCoverArt(navidrome, "mf-60"))?.type, "image/png");
+      assert.ok(Date.now() - started < 5_000);
+      assert.ok((await waiting).every((cover) => cover.status === "rejected"));
+      assert.equal(asked, 6);
+      await assert.rejects(fetchCoverArt(sleeping, "mf-61"), NavidromeBusy);
+      assert.equal(asked, 6);
+    } finally {
+      silent.closeAllConnections();
+      silent.close();
+    }
+  });
+
+  it("treats a login saved with another AUTH_SECRET as not connected", async () => {
+    const secret = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "another-secret";
+    try {
+      assert.equal(await getNavidrome(user.userId), null);
+    } finally {
+      process.env.AUTH_SECRET = secret;
+    }
+    assert.ok(await getNavidrome(user.userId));
+  });
+
   it("tells a missing cover apart from a busy Navidrome", async () => {
     const navidrome = await getNavidrome(user.userId);
     assert.ok(navidrome);
@@ -200,5 +236,27 @@ describe("covers from Navidrome", () => {
     assert.equal(await cover(rare), null);
     assert.equal((await sql`SELECT 1 FROM cover_cache WHERE track_id = ${rare}`).length, 0);
     assert.equal(await getCover(rare), null);
+  });
+
+  it("looks for a new cover of a song Deezer already matched once its cover is gone", async () => {
+    const api = createServer((_request, response) => {
+      const album = { cover_medium: "https://deezer.example/new.jpg" };
+      const song = { id: 7, title: "Rare Song", duration: 200, artist: { name: user.artist }, album };
+      response.end(JSON.stringify({ data: [song] }));
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    const before = process.env.DEEZER_API_URL;
+    process.env.DEEZER_API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    try {
+      await sql`
+        UPDATE tracks SET deezer_id = 7, duration_ms = 200000, deezer_missing = false, cover = NULL WHERE id = ${rare}`;
+      await matchMissingTracks(50, user.userId);
+      assert.equal(await cover(rare), "https://deezer.example/new.jpg");
+      assert.equal((await matchMissingTracks(50, user.userId)).checked, 0);
+    } finally {
+      if (before === undefined) delete process.env.DEEZER_API_URL;
+      else process.env.DEEZER_API_URL = before;
+      api.close();
+    }
   });
 });

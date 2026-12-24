@@ -1,10 +1,11 @@
 "use client";
 
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { type HandBack, savedVolume } from "@/lib/app-bridge";
+import { savedVolume } from "@/lib/app-bridge";
 import type { Device, DeviceCommand, DeviceState } from "@/lib/devices";
 import { handedWindow, handOffQueue, localDeviceState } from "@/lib/local-device";
 import { type Repeat, seekTarget, songLength } from "@/lib/play-queue";
+import type { PlayerOptions } from "@/lib/player-options";
 import { idleState, type PlayerTrack } from "@/lib/player-tracks";
 import { type LocalPlayer, useDeviceLink } from "./devices";
 import type { Sleep } from "./sleep-timer";
@@ -18,11 +19,11 @@ export type UsePlayerRemoteParams = {
   positionRef: RefObject<number>;
   pendingTime: RefObject<number>;
   blocked: RefObject<boolean>;
+  optionsRef: RefObject<PlayerOptions>;
   shuffleRef: RefObject<boolean>;
   repeatRef: RefObject<Repeat>;
   sleepRef: RefObject<Sleep>;
   queueShape: string;
-  bridge: RefObject<(back: HandBack) => boolean>;
   arrange: (tracks: PlayerTrack[], order: number[], position: number) => void;
   start: (track: PlayerTrack, play?: boolean, at?: number) => void;
   stopRadio: () => void;
@@ -36,8 +37,10 @@ export type UsePlayerRemoteParams = {
   next: () => void;
   previous: () => void;
   currentTrack: () => PlayerTrack | null;
-  noteBlocked: (error: unknown) => void;
-  quietly: (back: HandBack) => void;
+  resume: () => void;
+  pause: () => void;
+  toggle: () => void;
+  onSteered: (problem: string | null) => void;
 };
 
 export function usePlayerRemote(params: UsePlayerRemoteParams) {
@@ -49,11 +52,11 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
     positionRef,
     pendingTime,
     blocked,
+    optionsRef,
     shuffleRef,
     repeatRef,
     sleepRef,
     queueShape,
-    bridge,
     arrange,
     start,
     stopRadio,
@@ -67,8 +70,10 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
     next,
     previous,
     currentTrack,
-    noteBlocked,
-    quietly,
+    resume,
+    pause,
+    toggle,
+    onSteered,
   } = params;
 
   const local = useRef<LocalPlayer>({ state: () => idleState(), obey: () => {} });
@@ -97,11 +102,17 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
     return link.send(device.id, command);
   }
 
+  async function steer(device: Device, command: DeviceCommand) {
+    const problem = await sendTo(device, command);
+    onSteered(problem);
+    return problem;
+  }
+
   away.current = {
     device: followed,
     offset: here ? 0 : link.offset,
     send: (command) => {
-      if (followed) sendTo(followed, command);
+      if (followed) steer(followed, command);
     },
   };
 
@@ -125,6 +136,7 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
       ...handedWindow(
         listOrder.map((at) => list[at]),
         index,
+        optionsRef.current.levelling,
       ),
       time: 0,
       playing: true,
@@ -135,27 +147,6 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
       start(list[listOrder[index]]);
     });
   }
-
-  bridge.current = (back) => {
-    if (back.tracks) {
-      stopRadio();
-      arrange(
-        back.tracks,
-        back.tracks.map((_, index) => index),
-        back.position,
-      );
-      start(back.tracks[back.position], back.playing, back.time);
-      quietly(back);
-      return true;
-    }
-    const order = orderRef.current;
-    const track = tracksRef.current[order[back.position]];
-    if (!track) return false;
-    arrange(tracksRef.current, order, back.position);
-    start(track, back.playing, back.time);
-    quietly(back);
-    return true;
-  };
 
   function deviceState(): DeviceState {
     return localDeviceState({
@@ -183,11 +174,12 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
     const handed = handOffQueue(
       { tracks: tracksRef.current, order: orderRef.current, position: positionRef.current },
       pendingTime.current || audioRef.current?.currentTime || 0,
+      optionsRef.current.levelling,
     );
     if (!handed) return "Nothing is playing here to send.";
     const failure = await link.send(to, { do: "take", ...handed });
     if (!failure) {
-      audioRef.current?.pause();
+      pause();
       setFollowing(to);
     }
     return failure;
@@ -246,12 +238,10 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
       if ((command.do === "play" || command.do === "toggle") && track) start(track, true, pendingTime.current);
       return;
     }
-    if (command.do === "play") audio.play().catch(noteBlocked);
-    else if (command.do === "pause") audio.pause();
-    else if (command.do === "toggle") {
-      if (audio.paused) audio.play().catch(noteBlocked);
-      else audio.pause();
-    } else if (command.do === "next") next();
+    if (command.do === "play") resume();
+    else if (command.do === "pause") pause();
+    else if (command.do === "toggle") toggle();
+    else if (command.do === "next") next();
     else if (command.do === "previous") previous();
     else if (command.do === "seek") {
       const known = currentTrack()?.duration;
@@ -281,6 +271,7 @@ export function usePlayerRemote(params: UsePlayerRemoteParams) {
     here,
     away,
     sendTo,
+    steer,
     begin,
     moveMusicTo,
     pullHere,

@@ -3,6 +3,7 @@ export const WAVEFORM_MAX_PEAK = 100;
 export const WAVEFORM_MIN_BAR = 8;
 export const MAX_WAVEFORM_AUDIO_BYTES = 25 * 1024 * 1024;
 export const MAX_WAVEFORM_PREVIEW_BYTES = 5 * 1024 * 1024;
+export const LONGEST_WAVEFORM_SECONDS = 15 * 60;
 
 function clampPeak(value: number) {
   if (!Number.isFinite(value)) return 0;

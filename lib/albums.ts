@@ -1,6 +1,6 @@
 import type { TransactionSql } from "postgres";
 import { cache } from "react";
-import { albumIdFor, slug, songTitle } from "./catalog";
+import { albumIdFor, slug, titleIdFor } from "./catalog";
 import { sql } from "./postgres";
 
 export { albumIdFor };
@@ -133,7 +133,7 @@ function orderTracks(
 ) {
   const byId = new Map(played.map((track) => [track.trackId!, track]));
   const ordered: AlbumTrack[] = tracklist.map((entry) => {
-    const trackId = `${artistId}-${slug(songTitle(entry.title))}`;
+    const trackId = `${artistId}-${titleIdFor(entry.title)}`;
     const track = byId.get(trackId);
     byId.delete(trackId);
     return track

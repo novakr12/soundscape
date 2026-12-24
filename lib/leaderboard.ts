@@ -1,7 +1,6 @@
 import { sql } from "./postgres";
+import { DEFAULT_SONG_MS } from "./stats";
 import { addDays, daysThisWeek, startOfDay } from "./time";
-
-const DEFAULT_SONG_MS = 210_000;
 
 export type LeaderboardRow = {
   userId: string;

@@ -250,9 +250,9 @@ async function saveMatch(trackId: string, match: DeezerMatch) {
   await sql`
     UPDATE tracks
     SET deezer_id = ${match.deezerId},
-        cover = CASE WHEN navidrome_cover IS NOT NULL THEN ${navCover} ELSE ${match.cover} END,
+        cover = CASE WHEN navidrome_cover IS NOT NULL THEN ${navCover} ELSE ${match.cover || null} END,
         duration_ms = coalesce(duration_ms, ${match.durationMs}),
-        deezer_missing = false
+        deezer_missing = ${!match.cover} AND navidrome_cover IS NULL
     WHERE id = ${trackId}`;
   if (match.album) await linkAlbums([{ trackId, album: match.album }], "deezer");
 }
@@ -265,7 +265,8 @@ export type MatchSummary = {
 };
 
 export function needsDeezer() {
-  return sql`(t.deezer_id IS NULL OR t.duration_ms IS NULL) AND NOT t.deezer_missing`;
+  return sql`(t.deezer_id IS NULL OR t.duration_ms IS NULL OR (t.cover IS NULL AND t.navidrome_cover IS NULL))
+    AND NOT t.deezer_missing`;
 }
 
 export async function matchMissingTracks(limit = 200, userId?: string): Promise<MatchSummary> {

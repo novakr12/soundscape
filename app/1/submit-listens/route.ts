@@ -3,8 +3,10 @@ import { trackNumber } from "@/lib/albums";
 import { resolveTrackId, resolveTracks } from "@/lib/aliases";
 import { songArtist, songTitle } from "@/lib/catalog";
 import { findMissingCovers } from "@/lib/covers";
+import { importOnce } from "@/lib/dedupe";
 import { findTrackDetails } from "@/lib/deezer";
-import { durationMsOf, importListens, type Listen } from "@/lib/imports";
+import { recordError } from "@/lib/errors";
+import { durationMsOf, type Listen, MAX_TEXT } from "@/lib/imports";
 import { scrobbleToLastfm, sendNowPlayingToLastfm } from "@/lib/lastfm-scrobble";
 import { addListeningDetails, getListening, publishListening, publishPlay, setListening } from "@/lib/live";
 import { relaySubmission } from "@/lib/relay";
@@ -12,6 +14,7 @@ import { userForAuthorization } from "@/lib/tokens";
 
 const MAX_LISTENS_PER_REQUEST = 1000;
 const LIVE_WINDOW_MS = 10 * 60 * 1000;
+const OWN_APPS = new Set(["Soundscape Desktop", "Soundscape Android"]);
 
 type SubmittedListen = {
   listened_at?: number;
@@ -24,6 +27,7 @@ type SubmittedListen = {
       duration?: number;
       recording_mbid?: string;
       tracknumber?: string | number;
+      submission_client?: string;
     };
   };
 };
@@ -76,8 +80,12 @@ export async function POST(request: Request) {
   }
 
   const listens: Listen[] = payload.map((listen) => ({
-    artist: String(listen.track_metadata?.artist_name ?? "").trim(),
-    title: String(listen.track_metadata?.track_name ?? "").trim(),
+    artist: String(listen.track_metadata?.artist_name ?? "")
+      .trim()
+      .slice(0, MAX_TEXT),
+    title: String(listen.track_metadata?.track_name ?? "")
+      .trim()
+      .slice(0, MAX_TEXT),
     playedAt: listen.listened_at ? new Date(listen.listened_at * 1000) : new Date(),
     mbid:
       typeof listen.track_metadata?.additional_info?.recording_mbid === "string"
@@ -87,30 +95,47 @@ export async function POST(request: Request) {
     album: typeof listen.track_metadata?.release_name === "string" ? listen.track_metadata.release_name : undefined,
     trackNumber: trackNumber(listen.track_metadata?.additional_info?.tracknumber),
   }));
-  const result = await importListens(userId, listens);
-  if (result.imported === 0) return error(400, "No valid listens in payload.");
+  const { fresh, result } = await importOnce(
+    userId,
+    listens.filter((_, i) => payload[i].listened_at),
+    listens.filter((_, i) => !payload[i].listened_at),
+  );
+  if (result.imported === 0) {
+    return fresh.length < listens.length
+      ? NextResponse.json({ status: "ok" })
+      : error(400, "No valid listens in payload.");
+  }
+  const isFresh = new Set(fresh);
   after(() => findMissingCovers(userId, result.catalogNodesCreated > 0));
-  after(() => relaySubmission(userId, body));
-  if (listenType === "single") after(() => scrobbleToLastfm(userId, listens));
+  after(() => relaySubmission(userId, { ...body, payload: payload.filter((_, i) => isFresh.has(listens[i])) }));
+  const forLastfm = listens.filter((listen, i) => {
+    const client = payload[i].track_metadata?.additional_info?.submission_client;
+    return isFresh.has(listen) && (listenType === "single" || OWN_APPS.has(client ?? ""));
+  });
+  if (forLastfm.length > 0) after(() => scrobbleToLastfm(userId, forLastfm));
 
   const now = Date.now();
   const maxFutureMs = 5 * 60 * 1000;
-  const recent = listens
+  const recent = fresh
     .filter((l) => {
       if (!l.artist || !l.title) return false;
       const age = now - l.playedAt.getTime();
       return age < LIVE_WINDOW_MS && age >= -maxFutureMs;
     })
-    .slice(0, listenType === "single" ? listens.length : 5);
-  const recentIds = await resolveTracks(recent);
-  for (const [i, listen] of recent.entries()) {
-    await publishPlay({
-      userId,
-      trackId: recentIds[i].trackId,
-      title: songTitle(listen.title),
-      artist: songArtist(listen.artist),
-      playedAt: listen.playedAt.toISOString(),
-    });
+    .slice(0, 5);
+  try {
+    const recentIds = await resolveTracks(recent);
+    for (const [i, listen] of recent.entries()) {
+      await publishPlay({
+        userId,
+        trackId: recentIds[i].trackId,
+        title: songTitle(listen.title),
+        artist: songArtist(listen.artist),
+        playedAt: listen.playedAt.toISOString(),
+      });
+    }
+  } catch (problem) {
+    await recordError("live update after submit-listens", problem);
   }
 
   return NextResponse.json({ status: "ok" });

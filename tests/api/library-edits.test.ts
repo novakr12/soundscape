@@ -3,7 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { albumOf } from "../../lib/albums";
 import { artistIdFor, trackIdFor } from "../../lib/catalog";
 import { importListens } from "../../lib/imports";
-import { mergeArtist, mergeSong, renameArtist, renameSong } from "../../lib/library-edits";
+import { mergeArtist, mergeSong, nameSymbolIds, renameArtist, renameSong } from "../../lib/library-edits";
 import { sql } from "../../lib/postgres";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
@@ -107,5 +107,35 @@ describe("fixing the library", () => {
     await importListens(user.userId, [{ artist: `${user.artist} Other`, title: "Song", playedAt: ago(1) }]);
     await assert.rejects(renameArtist(artistIdFor(renamed), `${user.artist} Other`), /Merge into it instead/);
     await removeTestUser({ ...user, artist: `${user.artist} Other` });
+  });
+
+  it("gives songs and artists saved without an id one of their own", async () => {
+    await createTestUser(user.userId);
+    const symbols = "†!†";
+    const artistId = artistIdFor(band);
+    await sql`DELETE FROM artist_aliases WHERE alias IN (${artistId}, '')`;
+    await sql`INSERT INTO artists (id, name) VALUES (${artistId}, ${band}), ('', ${symbols}) ON CONFLICT DO NOTHING`;
+    await sql`
+      INSERT INTO tracks (id, title, artist_id) VALUES (${`${artistId}-`}, '???', ${artistId}), ('-heart', 'Heart', '')`;
+    await sql`
+      INSERT INTO plays (id, user_id, track_id, played_at)
+      VALUES (gen_random_uuid(), ${user.userId}, ${`${artistId}-`}, ${ago(3)}),
+             (gen_random_uuid(), ${user.userId}, '-heart', ${ago(3)})`;
+    await sql`INSERT INTO loved_tracks (user_id, track_id) VALUES (${user.userId}, '-heart')`;
+    try {
+      await nameSymbolIds();
+      await nameSymbolIds();
+      await importListens(user.userId, [
+        { artist: symbols, title: "Heart", playedAt: ago(1) },
+        { artist: band, title: "???", playedAt: ago(1) },
+        { artist: band, title: "!", playedAt: ago(1) },
+      ]);
+      assert.equal(await plays("†!†-heart"), 2);
+      assert.equal(await plays(`${artistId}-???`), 2);
+      assert.equal(await plays(`${artistId}-!`), 1);
+      assert.equal(await exists("artists", ""), false);
+    } finally {
+      await removeTestUser({ ...user, artist: symbols });
+    }
   });
 });

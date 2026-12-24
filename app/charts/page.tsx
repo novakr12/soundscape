@@ -11,14 +11,11 @@ import { listFollowing } from "@/lib/follows";
 import { getListeningNow } from "@/lib/live";
 import { privateUsers } from "@/lib/privacy";
 import { currentUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { daysThisWeek, formatClockWithZone, localDay } from "@/lib/time";
 import { existingIds } from "@/lib/tracks";
 
 export const dynamic = "force-dynamic";
-
-function plural(count: number, word: string) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
 
 function Chart({ title, rows, canPlay }: { title: string; rows: ChartRow[]; canPlay: boolean }) {
   return (

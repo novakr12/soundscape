@@ -2,7 +2,9 @@
 
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
+import { songClock } from "@/lib/text";
 import {
+  LONGEST_WAVEFORM_SECONDS,
   resamplePeaks,
   waveformBarCount,
   waveformBarHeight,
@@ -10,16 +12,6 @@ import {
   waveformBarProgress,
 } from "@/lib/waveform";
 import { useWaveform, type WaveformTrack } from "./use-waveform";
-
-export function formatClock(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const whole = Math.floor(seconds);
-  const minutes = Math.floor(whole / 60);
-  const rest = String(whole % 60).padStart(2, "0");
-  return minutes >= 60
-    ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
-}
 
 export function SeekControl({
   at,
@@ -45,7 +37,7 @@ export function SeekControl({
 
   useEffect(() => watchOptions(setOptions), []);
 
-  const wantWaveform = options.waveform && Boolean(track);
+  const wantWaveform = options.waveform && Boolean(track) && length <= LONGEST_WAVEFORM_SECONDS;
   const waveform = useWaveform(track, wantWaveform && active && waveformReady);
   const showWaveform = wantWaveform && waveform.status !== "unavailable";
 
@@ -73,12 +65,12 @@ export function SeekControl({
   }, [length, showWaveform]);
 
   const progress = length > 0 ? Math.min(1, Math.max(0, at / length)) : 0;
-  const valueText = `${formatClock(at)} of ${formatClock(length)}`;
+  const valueText = `${songClock(at)} of ${songClock(length)}`;
 
   if (!showWaveform) {
     return (
       <div className="player-seek">
-        <span className="player-time">{formatClock(at)}</span>
+        <span className="player-time">{songClock(at)}</span>
         <input
           type="range"
           min={0}
@@ -91,7 +83,7 @@ export function SeekControl({
           style={{ "--fill": `${progress * 100}%` } as CSSProperties}
           onChange={(event) => onSeek(Number(event.target.value))}
         />
-        <span className="player-time">{formatClock(length)}</span>
+        <span className="player-time">{songClock(length)}</span>
       </div>
     );
   }
@@ -100,7 +92,7 @@ export function SeekControl({
 
   return (
     <div className="player-seek player-seek-waveform" data-waveform={waveform.status}>
-      <span className="player-time">{formatClock(at)}</span>
+      <span className="player-time">{songClock(at)}</span>
       <div
         ref={trackRef}
         className="waveform-track"
@@ -147,7 +139,7 @@ export function SeekControl({
               style={{ left: `${Math.min(94, Math.max(6, hover * 100)).toFixed(2)}%` }}
               aria-hidden="true"
             >
-              {formatClock(hover * length)}
+              {songClock(hover * length)}
             </span>
           </>
         )}
@@ -164,7 +156,7 @@ export function SeekControl({
           onChange={(event) => onSeek(Number(event.target.value))}
         />
       </div>
-      <span className="player-time">{formatClock(length)}</span>
+      <span className="player-time">{songClock(length)}</span>
     </div>
   );
 }

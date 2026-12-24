@@ -1,5 +1,7 @@
+import type { TransactionSql } from "postgres";
 import { resolveTracks } from "./aliases";
-import type { Listen } from "./imports";
+import { importListens, type Listen } from "./imports";
+import { deleteValues, keys } from "./kv";
 import { deletePlays, MAX_PLAYS_PER_DELETE } from "./play-edits";
 import { sql } from "./postgres";
 
@@ -64,18 +66,23 @@ export async function removeDuplicatePlays(userId: string, duplicates: Duplicate
   return removed;
 }
 
-export async function withoutKnownPlays(userId: string, listens: Listen[]): Promise<Listen[]> {
+export async function withoutKnownPlays(
+  userId: string,
+  listens: Listen[],
+  within = SAME_PLAY_MS,
+  db: typeof sql | TransactionSql = sql,
+): Promise<Listen[]> {
   const times = listens.map((listen) => listen.playedAt.getTime()).filter((time) => !Number.isNaN(time));
   if (times.length === 0) return listens;
-  const from = new Date(Math.min(...times) - SAME_PLAY_MS);
-  const to = new Date(Math.max(...times) + SAME_PLAY_MS);
-  const resolved = await resolveTracks(listens);
+  const from = new Date(Math.min(...times) - within);
+  const to = new Date(Math.max(...times) + within);
+  const resolved = await resolveTracks(listens, db);
   const trackIds = [...new Set(resolved.map((track) => track.trackId))];
 
   const known = new Map<string, number[]>();
   const rows =
     trackIds.length > 0
-      ? await sql`
+      ? await db`
           SELECT played_at, track_id FROM plays
           WHERE user_id = ${userId} AND played_at >= ${from} AND played_at <= ${to} AND track_id = ANY(${trackIds})`
       : [];
@@ -91,7 +98,7 @@ export async function withoutKnownPlays(userId: string, listens: Listen[]): Prom
     const trackId = resolved[i].trackId;
     const at = listen.playedAt.getTime();
     let plays = known.get(trackId);
-    if (plays?.some((time) => Math.abs(time - at) <= SAME_PLAY_MS)) return false;
+    if (plays?.some((time) => Math.abs(time - at) <= within)) return false;
     if (!plays) {
       plays = [];
       known.set(trackId, plays);
@@ -99,4 +106,14 @@ export async function withoutKnownPlays(userId: string, listens: Listen[]): Prom
     plays.push(at);
     return true;
   });
+}
+
+export async function importOnce(userId: string, timed: Listen[], untimed: Listen[]) {
+  const done = await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`submit:${userId}`}, 0))`;
+    const fresh = [...(await withoutKnownPlays(userId, timed, 0, tx)), ...untimed];
+    return { fresh, result: await importListens(userId, fresh, tx) };
+  });
+  if (done.result.imported > 0) await deleteValues(keys.listeningRecord(userId));
+  return done;
 }

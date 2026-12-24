@@ -17,4 +17,15 @@ describe("readRelayToken", () => {
     assert.equal(readRelayToken("12345678-1234-5678-1234-567812345678"), "12345678-1234-5678-1234-567812345678");
     assert.equal(readRelayToken("legacy-plain-token"), "legacy-plain-token");
   });
+
+  it("reports a token saved with another AUTH_SECRET as unreadable", () => {
+    const stored = encrypt("abc", "relay");
+    const previous = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "another-secret";
+    try {
+      assert.equal(readRelayToken(stored), null);
+    } finally {
+      process.env.AUTH_SECRET = previous;
+    }
+  });
 });

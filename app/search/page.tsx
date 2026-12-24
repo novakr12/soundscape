@@ -8,16 +8,13 @@ import { dedupeSearchSongs } from "@/lib/finder";
 import { navidromeSongsFor } from "@/lib/music";
 import { MIN_QUERY_LENGTH, searchAlbums, searchArtists, searchSongs, searchUsers } from "@/lib/search";
 import { currentUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 
 export const metadata: Metadata = { title: "Search · Soundscape" };
 
 const NAVIDROME_RESULTS = 10;
 
 type Props = { searchParams: Promise<{ q?: string }> };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export default async function SearchPage({ searchParams }: Props) {
   const query = String((await searchParams).q ?? "")

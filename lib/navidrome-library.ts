@@ -686,7 +686,15 @@ export async function addToPlaylist(server: Navidrome, playlistId: string, songI
   ]);
 }
 
-export async function removeFromPlaylist(server: Navidrome, playlistId: string, songIndex: number) {
+export class PlaylistChanged extends Error {}
+
+export async function removeFromPlaylist(server: Navidrome, playlistId: string, songIndex: number, songId?: string) {
+  if (songId !== undefined) {
+    const { playlist } = await call<{ playlist?: { entry?: RawSong[] } }>(server, "getPlaylist", [["id", playlistId]]);
+    if (playlist?.entry?.[songIndex]?.id !== songId) {
+      throw new PlaylistChanged("The playlist changed. Reload it and try again.");
+    }
+  }
   await call(server, "updatePlaylist", [
     ["playlistId", playlistId],
     ["songIndexToRemove", String(songIndex)],

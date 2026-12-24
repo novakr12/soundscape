@@ -20,6 +20,21 @@ export function decrypt(text: string, purpose: string) {
   return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
 }
 
+const warned = new Set<string>();
+
+export function tryDecrypt(text: string, purpose: string) {
+  key(purpose);
+  try {
+    return decrypt(text, purpose);
+  } catch {
+    if (!warned.has(purpose)) {
+      warned.add(purpose);
+      console.warn(`A saved ${purpose} login can't be read. Was AUTH_SECRET changed? Connect it again.`);
+    }
+    return null;
+  }
+}
+
 export function serverUrl(input: string): string | null {
   let url: URL;
   try {

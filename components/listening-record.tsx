@@ -1,5 +1,6 @@
 import { ArtistLink, SongLink } from "@/components/music-links";
 import type { ListeningRecord } from "@/lib/milestones";
+import { plural } from "@/lib/text";
 import { localDay } from "@/lib/time";
 
 const dayLabel = (day: string) =>
@@ -9,10 +10,6 @@ const dayLabel = (day: string) =>
     year: "numeric",
     timeZone: "UTC",
   });
-
-function days(count: number) {
-  return `${count.toLocaleString("en")} ${count === 1 ? "day" : "days"}`;
-}
 
 function ordinal(count: number) {
   if (count === 1) return "First play";
@@ -29,11 +26,11 @@ export default function ListeningRecordView({ record }: { record: ListeningRecor
       <div className="tiles">
         <div className="tile">
           <span className="muted">Current streak</span>
-          <strong>{days(record.currentStreak)}</strong>
+          <strong>{plural(record.currentStreak, "day")}</strong>
         </div>
         <div className="tile">
           <span className="muted">Longest streak</span>
-          <strong>{days(longest?.days ?? 0)}</strong>
+          <strong>{plural(longest?.days ?? 0, "day")}</strong>
           {longest && longest.days > 1 && (
             <small className="muted">
               {dayLabel(longest.from)} to {dayLabel(longest.to)}

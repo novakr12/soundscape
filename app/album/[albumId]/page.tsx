@@ -7,14 +7,11 @@ import { getAlbum } from "@/lib/albums";
 import { guessTrackId, matchAlbumSongs, navidromeAlbumFor, navidromeCover } from "@/lib/music";
 import { routeParam } from "@/lib/route-param";
 import { currentUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { findKnownAlbum } from "@/lib/track-album";
 import { ensureTracklist } from "@/lib/tracklists";
 
 type Props = { params: Promise<{ albumId: string }>; searchParams?: Promise<{ artist?: string; title?: string }> };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const album = await getAlbum(routeParam((await params).albumId), null);

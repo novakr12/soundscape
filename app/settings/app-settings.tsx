@@ -23,6 +23,7 @@ import {
 import { DEFAULT_OPTIONS, loadOptions, saveOptions, watchOptions } from "@/lib/player-options";
 
 import AndroidSettings from "./android-settings";
+import { DiscordForm, Toggle } from "./app-form";
 
 type AppWindow = Window & {
   soundscapeAppSettings?: unknown;
@@ -30,14 +31,6 @@ type AppWindow = Window & {
 };
 
 const SECTION = "this-app";
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="app-toggle">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /> {label}
-    </label>
-  );
-}
 
 function FixForm({ playing, shown, send }: { playing: AppSong; shown: AppSong; send: (command: AppCommand) => void }) {
   const [artist, setArtist] = useState(shown.artist);
@@ -120,8 +113,6 @@ export default function AppSettings() {
   const [pushed, setPushed] = useState<AppPush | null>(null);
   const [android, setAndroid] = useState<AndroidPush | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [discordId, setDiscordId] = useState("");
-  const typing = useRef(false);
   const scrolled = useRef(false);
   const [visualizer, setVisualizer] = useState(DEFAULT_OPTIONS.visualizer);
   const [fallbackUpdate, setFallbackUpdate] = useState<{ status: UpdateStatus | null; update: string | null }>({
@@ -146,7 +137,6 @@ export default function AppSettings() {
       if (next.error) setMessage(next.error);
       if ((view.soundscapeAppCommands?.length ?? 0) > 0) return;
       setPushed(next);
-      if (!typing.current) setDiscordId(next.settings.discord_app_id ?? "");
     };
     take(view.soundscapeAppSettings);
     const listener = (event: Event) => take((event as CustomEvent<unknown>).detail);
@@ -343,36 +333,7 @@ export default function AppSettings() {
         checked={settings.discord}
         onChange={option("discord")}
       />
-      <form
-        className="app-row app-field-row"
-        onSubmit={(event) => {
-          event.preventDefault();
-          typing.current = false;
-          send({ do: "discord-app", id: discordId });
-        }}
-      >
-        <label className="app-field">
-          Discord application ID
-          <input
-            value={discordId}
-            inputMode="numeric"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="1234567890123456789"
-            onFocus={() => {
-              typing.current = true;
-            }}
-            onBlur={() => {
-              typing.current = false;
-            }}
-            onChange={(event) => setDiscordId(event.target.value)}
-          />
-        </label>
-        <button type="submit" className="secondary">
-          Save
-        </button>
-      </form>
-      <p className="muted">Create an app at discord.com/developers/applications and paste its Application ID.</p>
+      <DiscordForm saved={settings.discord_app_id} onSave={(id) => send({ do: "discord-app", id })} />
 
       <h2>Starting and closing</h2>
       <Toggle

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { artistParts, isSongId, mainArtist, songArtist, songTitle, trackIdFor } from "../lib/catalog";
+import { artistIdFor, artistParts, isSongId, mainArtist, songArtist, songTitle, trackIdFor } from "../lib/catalog";
 import { shuffled } from "../lib/shuffle";
 
 describe("songTitle", () => {
@@ -82,6 +82,27 @@ describe("trackIdFor", () => {
     assert.notEqual(trackIdFor("山下達郎", "あしおと"), trackIdFor("大貫妙子", "あしおと"));
     assert.equal(trackIdFor("방탄소년단", "Dynamite"), "방탄소년단-dynamite");
     assert.equal(trackIdFor("ＹＥＬＬＯＷ", "ばか"), "yellow-ばか");
+  });
+});
+
+describe("names made only of symbols", () => {
+  it("keeps symbols in artist ids", () => {
+    assert.equal(artistIdFor("!!!"), "!!!");
+    assert.equal(artistIdFor("†††"), "†††");
+    assert.equal(artistIdFor("¥$"), "¥$");
+    assert.equal(artistIdFor("  "), "");
+  });
+
+  it("keeps symbols in track ids", () => {
+    assert.equal(trackIdFor("!!!", "Heart"), "!!!-heart");
+    assert.equal(trackIdFor("XXXTENTACION", "???"), "xxxtentacion-???");
+    assert.equal(trackIdFor("XXXTENTACION", "!"), "xxxtentacion-!");
+  });
+
+  it("leaves normal artist and track ids unchanged", () => {
+    assert.equal(artistIdFor("AC/DC"), "ac-dc");
+    assert.equal(artistIdFor("P!nk"), "p-nk");
+    assert.equal(trackIdFor("Beyoncé", "Halo?"), "beyonce-halo");
   });
 });
 

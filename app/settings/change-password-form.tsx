@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { type ChangePasswordState, changeMyPassword } from "./actions";
 
@@ -24,7 +25,12 @@ export default function ChangePasswordForm({ changed }: { changed: boolean }) {
         {pending ? "Changing…" : "Change password"}
       </button>
       {state.error && <p className="error">{state.error}</p>}
-      {changed && !state.error && <p>Password changed. Your other devices have been logged out.</p>}
+      {changed && !state.error && (
+        <p>
+          Password changed. Your other browsers have been logged out. Apps and players keep working until you revoke
+          their token on <Link href="/connect">Connect</Link>.
+        </p>
+      )}
     </form>
   );
 }

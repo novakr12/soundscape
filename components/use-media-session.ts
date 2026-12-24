@@ -9,7 +9,7 @@ export function useMediaSession(
   audioRef: RefObject<HTMLAudioElement | null>,
   active: HTMLAudioElement | null,
   currentTrack: () => TrackLike | null,
-  skip: RefObject<{ prepare: () => void; next: () => void; previous: () => void }>,
+  skip: RefObject<{ prepare: () => void; play: () => void; pause: () => void; next: () => void; previous: () => void }>,
 ) {
   const currentRef = useRef(currentTrack);
   currentRef.current = currentTrack;
@@ -19,14 +19,14 @@ export function useMediaSession(
     if (!("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
     const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ["play", () => audioRef.current?.play().catch(() => {})],
-      ["pause", () => audioRef.current?.pause()],
+      ["play", () => skip.current.play()],
+      ["pause", () => skip.current.pause()],
       [
         "stop",
         () => {
           const audio = audioRef.current;
           if (!audio) return;
-          audio.pause();
+          skip.current.pause();
           audio.currentTime = 0;
         },
       ],

@@ -18,6 +18,7 @@ import { getListeningRecord } from "@/lib/milestones";
 import { isPrivate } from "@/lib/privacy";
 import { currentUserId } from "@/lib/session";
 import { tasteMatch } from "@/lib/taste";
+import { plural } from "@/lib/text";
 import { existingIds } from "@/lib/tracks";
 import { userExists } from "@/lib/users";
 
@@ -25,10 +26,6 @@ type Props = {
   params: Promise<{ username: string }>;
   searchParams: Promise<{ month?: string; page?: string }>;
 };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export default async function ProfilePage({ params, searchParams }: Props) {
   const username = (await params).username.toLowerCase();

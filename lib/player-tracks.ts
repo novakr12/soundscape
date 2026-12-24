@@ -55,7 +55,7 @@ export function remoteTrack(track: {
   };
 }
 
-export function handed(track: PlayerTrack) {
+export function handed(track: PlayerTrack, level: number) {
   return {
     trackId: track.trackId,
     title: track.title,
@@ -66,6 +66,7 @@ export function handed(track: PlayerTrack) {
     ...(track.cover ? { cover: track.cover } : {}),
     ...(track.songId ? { songId: track.songId } : {}),
     ...(track.duration ? { duration: track.duration } : {}),
+    ...(level > 0 && level < 1 ? { level } : {}),
   };
 }
 

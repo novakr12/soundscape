@@ -35,14 +35,30 @@ self.addEventListener("push", (event) => {
   );
 });
 
+function openInPage(client, url) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 1000);
+    channel.port1.onmessage = () => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(true);
+    };
+    client.postMessage({ open: url }, [channel.port2]);
+  });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || "/notifications", self.location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((client) => client.url.startsWith(self.location.origin));
-      if (open) return open.navigate(url).then((client) => (client || open).focus());
-      return self.clients.openWindow(url);
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
+      const own = windows.filter((client) => new URL(client.url).origin === self.location.origin);
+      const open =
+        own.find((client) => client.focused) || own.find((client) => client.visibilityState === "visible") || own[0];
+      if (!open) return self.clients.openWindow(url);
+      const shown = await open.focus().catch(() => open);
+      if (!(await openInPage(shown, url))) await shown.navigate(url);
     }),
   );
 });

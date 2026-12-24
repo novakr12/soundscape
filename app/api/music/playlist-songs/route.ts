@@ -5,6 +5,7 @@ import {
   createPlaylist,
   createPlaylistWith,
   getPlaylists,
+  PlaylistChanged,
   removeFromPlaylist,
 } from "@/lib/navidrome-library";
 import { sessionOrTokenUser } from "@/lib/token-auth";
@@ -81,15 +82,20 @@ export async function DELETE(request: Request) {
   const body = await request.json().catch(() => null);
   const playlistId = typeof body?.playlistId === "string" && isSongId(body.playlistId) ? body.playlistId : null;
   const songIndex = body?.songIndex;
+  const songId = body?.songId ?? undefined;
   if (!playlistId || typeof songIndex !== "number" || !Number.isInteger(songIndex) || songIndex < 0) {
     return NextResponse.json({ error: "Choose a playlist and song to remove" }, { status: 400 });
+  }
+  if (songId !== undefined && typeof songId !== "string") {
+    return NextResponse.json({ error: "songId must be text" }, { status: 400 });
   }
   const server = await getNavidrome(userId);
   if (!server) return NextResponse.json({ error: NOT_CONNECTED }, { status: 409 });
   try {
-    await removeFromPlaylist(server, playlistId, songIndex);
+    await removeFromPlaylist(server, playlistId, songIndex, songId);
     return NextResponse.json({ status: "ok" });
   } catch (error) {
+    if (error instanceof PlaylistChanged) return NextResponse.json({ error: error.message }, { status: 409 });
     if (!(error instanceof NavidromeError)) throw error;
     return NextResponse.json({ error: error.message }, { status: 502 });
   }

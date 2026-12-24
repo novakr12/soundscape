@@ -60,6 +60,12 @@ export async function increment(key: string, seconds: number): Promise<number> {
   return Number(row.value);
 }
 
+export async function decrement(...names: string[]) {
+  await sql`
+    UPDATE kv SET value = to_jsonb(greatest((value #>> '{}')::int - 1, 0))
+    WHERE key = ANY(${names}) AND expires_at > now()`;
+}
+
 export async function removeExpired() {
   await sql`DELETE FROM kv WHERE expires_at <= now()`;
   await sql`DELETE FROM listening WHERE expires_at <= now()`;

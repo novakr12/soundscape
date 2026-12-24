@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { withoutKnownPlays } from "../lib/dedupe";
 import { importListens, type Listen } from "../lib/imports";
 import { sql } from "../lib/postgres";
 import { userExists } from "../lib/users";
@@ -30,9 +31,10 @@ async function main() {
       album: typeof row.album === "string" ? row.album : undefined,
     }));
 
-    const result = await importListens(userId, listens);
+    const fresh = await withoutKnownPlays(userId, listens);
+    const result = await importListens(userId, fresh);
     console.log(
-      `Imported ${result.imported} listens for ${userId} (${result.skipped} skipped, ${result.catalogNodesCreated} new catalog nodes)`,
+      `Imported ${result.imported} listens for ${userId} (${listens.length - result.imported} skipped, ${result.catalogNodesCreated} new catalog nodes)`,
     );
   } finally {
     await sql.end();

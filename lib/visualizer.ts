@@ -1,4 +1,3 @@
-import { isServo } from "./cover-canvas";
 import type { VisualizerBounce, VisualizerStyle } from "./player-options";
 
 export const REST = 0.15;
@@ -167,11 +166,7 @@ export function barTransform(style: VisualizerStyle, level: number) {
 
 export function canTapAudio(
   mediaProto: object | undefined = typeof HTMLMediaElement !== "undefined" ? HTMLMediaElement.prototype : undefined,
-  audioContextCtor: { prototype?: object } | undefined = typeof AudioContext !== "undefined" ? AudioContext : undefined,
-  userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : "",
+  audioContextCtor: object | undefined = typeof AudioContext !== "undefined" ? AudioContext : undefined,
 ): boolean {
-  if (!audioContextCtor) return false;
-  if (mediaProto && "captureStream" in mediaProto) return true;
-  if (isServo(userAgent)) return false;
-  return Boolean(audioContextCtor.prototype && "createMediaElementSource" in audioContextCtor.prototype);
+  return Boolean(audioContextCtor && mediaProto && "captureStream" in mediaProto);
 }

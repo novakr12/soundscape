@@ -2,24 +2,21 @@
 
 import { useActionState, useEffect, useState } from "react";
 import type { LastfmProgress } from "@/lib/lastfm";
+import { plural } from "@/lib/text";
 import { type LastfmFormState, lastfmProgress, runLastfm } from "./actions";
 
 const POLL_MS = 2000;
 
-function count(value: number, word: string) {
-  return `${value.toLocaleString("en")} ${word}${value === 1 ? "" : "s"}`;
-}
-
 function Status({ progress }: { progress: LastfmProgress }) {
   const share = progress.pages > 0 ? (progress.pagesDone / progress.pages) * 100 : 100;
-  const skipped = progress.skipped > 0 ? `, skipped ${count(progress.skipped, "scrobble")} you already had` : "";
+  const skipped = progress.skipped > 0 ? `, skipped ${plural(progress.skipped, "scrobble")} you already had` : "";
   if (progress.done) {
     return (
       <>
         <p>
           {progress.total === 0
             ? "No new scrobbles since the last import."
-            : `Imported ${count(progress.imported, "scrobble")} from ${progress.lastfmUser}${skipped}.`}
+            : `Imported ${plural(progress.imported, "scrobble")} from ${progress.lastfmUser}${skipped}.`}
         </p>
         {progress.error && <p className="error">{progress.error}</p>}
       </>
@@ -28,7 +25,7 @@ function Status({ progress }: { progress: LastfmProgress }) {
   return (
     <>
       <p>
-        Importing {progress.lastfmUser}&apos;s {count(progress.total, "scrobble")}:{" "}
+        Importing {progress.lastfmUser}&apos;s {plural(progress.total, "scrobble")}:{" "}
         {progress.imported.toLocaleString("en")} imported so far{skipped}.
       </p>
       <span className="progress-bar" aria-hidden="true">
@@ -49,7 +46,13 @@ export default function LastfmForm({ defaultUser, initial }: { defaultUser?: str
 
   useEffect(() => {
     if (!progress || progress.done) return;
-    const timer = setTimeout(async () => setProgress(await lastfmProgress()), POLL_MS);
+    const timer = setTimeout(async () => {
+      try {
+        setProgress(await lastfmProgress());
+      } catch {
+        setProgress((current) => current && { ...current });
+      }
+    }, POLL_MS);
     return () => clearTimeout(timer);
   }, [progress]);
 

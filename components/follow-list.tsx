@@ -3,13 +3,10 @@ import { notFound } from "next/navigation";
 import { listFollowers, listFollowing } from "@/lib/follows";
 import { isPrivate, privateUsers } from "@/lib/privacy";
 import { currentUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { userExists } from "@/lib/users";
 
 type Props = { username: string; kind: "followers" | "following" };
-
-function plural(count: number, word: string) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export default async function FollowList({ username, kind }: Props) {
   const [exists, viewer, hidden] = await Promise.all([userExists(username), currentUserId(), isPrivate(username)]);

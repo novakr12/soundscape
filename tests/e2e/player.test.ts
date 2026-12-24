@@ -66,6 +66,9 @@ function answers(method: string, query: URLSearchParams): object {
   if (method === "getMusicFolders") return { musicFolders: { musicFolder: [{ id: 1, name: "music" }] } };
   if (method === "getPlaylists")
     return { playlists: { playlist: [{ id: "e2e-trip", name: "Road Trip", songCount: 0 }] } };
+  if (method === "getPlaylist") {
+    return { playlist: { id: "e2e-trip", name: "Road Trip", entry: tripSongs } };
+  }
   if (method === "updatePlaylist" || method === "createPlaylist") {
     playlistCalls.push(
       `${method} ${query.get("playlistId") ?? query.get("name")} ${query.get("songIdToAdd") ?? query.get("songId")}`,
@@ -122,6 +125,7 @@ function fakeNavidrome() {
 }
 
 const playlistCalls: string[] = [];
+let tripSongs = [SONGS[0], SONGS[1]];
 let navidrome: Server;
 let browser: Browser;
 let page: Page;
@@ -171,6 +175,48 @@ async function nearTheEnd(seconds: number) {
     const audio = document.querySelector<HTMLAudioElement>(".player audio");
     if (audio && Number.isFinite(audio.duration)) audio.currentTime = Math.max(0, audio.duration - left);
   }, seconds);
+}
+
+async function cut() {
+  await page.route("**/health", (route) => route.abort());
+  await page.route("**/api/full-song/**", (route) => route.abort());
+}
+
+function mend() {
+  return page.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+function breakStream() {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const audio = document.querySelector<HTMLAudioElement>(".player audio");
+        if (!audio) throw new Error("There is no player");
+        Object.defineProperty(audio, "error", {
+          configurable: true,
+          value: { code: MediaError.MEDIA_ERR_NETWORK },
+        });
+        audio.addEventListener(
+          "emptied",
+          () => {
+            Reflect.deleteProperty(audio, "error");
+            resolve();
+          },
+          { once: true },
+        );
+        audio.dispatchEvent(new Event("error"));
+      }),
+  );
+}
+
+async function sleepAlmostNow() {
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, wait?: number) =>
+      real(run, wait && wait > 600_000 ? 200 : wait)) as typeof window.setTimeout;
+  });
+  await page.locator('[data-player="sleep"]').click();
+  await page.getByRole("button", { name: "In 15 minutes" }).click();
 }
 
 before(async () => {
@@ -267,7 +313,6 @@ describe("player", () => {
         playing: boolean;
       } | null;
       command: (name: string, value?: number) => boolean;
-      handBack: (state: unknown) => boolean;
     };
     const state = await page.evaluate(() =>
       (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.state(),
@@ -286,57 +331,10 @@ describe("player", () => {
     );
     await page.waitForFunction(() => document.querySelector<HTMLAudioElement>(".player audio")?.paused === true);
     assert.equal(
-      await page.evaluate(() =>
-        (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.handBack({ position: 99, time: 0 }),
-      ),
-      false,
-    );
-    assert.equal(
-      await page.evaluate(() =>
-        (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.handBack({
-          position: 0,
-          time: 6,
-          playing: true,
-        }),
-      ),
+      await page.evaluate(() => (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.command("play")),
       true,
     );
     await waitForSong("First Light");
-    const after = await page.evaluate(() =>
-      (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.state(),
-    );
-    assert.ok(after && after.time >= 5, `time ${after?.time}`);
-    const phone = { time: 12, at: await page.evaluate(() => Date.now()) };
-    assert.equal(
-      await page.evaluate(
-        (from) =>
-          (window as unknown as { soundscapePlayer: Bridge }).soundscapePlayer.handBack({
-            position: 0,
-            time: from.time,
-            playing: true,
-            at: from.at,
-          }),
-        phone,
-      ),
-      true,
-    );
-    assert.equal(await page.evaluate(() => document.querySelector<HTMLAudioElement>(".player audio")?.muted), true);
-    await page.waitForFunction(
-      () => {
-        const audio = document.querySelector<HTMLAudioElement>(".player audio");
-        const bridge = (window as unknown as { soundscapePlayer: { state: () => { handing?: boolean } | null } })
-          .soundscapePlayer;
-        return audio && !audio.muted && !audio.paused && bridge.state()?.handing === false;
-      },
-      undefined,
-      { timeout: 10_000 },
-    );
-    const lined = await page.evaluate((from) => {
-      const audio = document.querySelector<HTMLAudioElement>(".player audio");
-      return { gap: from.time + (Date.now() - from.at) / 1000 - (audio?.currentTime ?? 0), rate: audio?.playbackRate };
-    }, phone);
-    assert.ok(Math.abs(lined.gap) < 0.15, `the page is ${lined.gap.toFixed(3)} s behind the phone`);
-    assert.equal(lined.rate, 1);
   });
 
   it("shows the song as listening now on the profile", async () => {
@@ -397,6 +395,66 @@ describe("player", () => {
     await waitForSong("Second Wind");
   });
 
+  it("keeps the shortcuts working in the now playing view and after a click", async () => {
+    const paused = (wanted: boolean) =>
+      page.waitForFunction(
+        (expected) => document.querySelector<HTMLAudioElement>(".player audio")?.paused === expected,
+        wanted,
+        { timeout: 5000 },
+      );
+    await page.keyboard.press("f");
+    const theater = page.locator(".theater:not([hidden])");
+    await theater.waitFor();
+    await page.waitForFunction(() => document.querySelector("main")?.hasAttribute("inert") === true);
+    await page.keyboard.press("Space");
+    await paused(true);
+    await theater.waitFor();
+    await theater.getByRole("button", { name: "Hide lyrics" }).waitFor();
+    await page.keyboard.press("l");
+    await theater.getByRole("button", { name: "Show lyrics" }).waitFor();
+    await page.keyboard.press("l");
+    await page.keyboard.press("Space");
+    await paused(false);
+    await page.keyboard.press("Escape");
+    await theater.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.querySelector("main")?.hasAttribute("inert") === false);
+    await page.getByRole("button", { name: "Open now playing view" }).click();
+    await theater.waitFor();
+    await page.keyboard.press("Escape");
+    await theater.waitFor({ state: "hidden" });
+    await page.keyboard.press("Space");
+    await paused(true);
+    assert.equal(await theater.count(), 0);
+    await page.keyboard.press("Space");
+    await paused(false);
+    await page.locator('[data-player="next"]').click();
+    await waitForSong("Third Rail");
+    await page.keyboard.press("Space");
+    await paused(true);
+    assert.match((await title()) ?? "", /Third Rail/);
+    await page.locator('.player [data-player="play"]').focus();
+    await page.keyboard.press("Space");
+    await paused(false);
+  });
+
+  it("opens a notification's link without stopping the music", async () => {
+    await page.evaluate(() => Object.assign(window, { samePage: true }));
+    const answered = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (event) => resolve(event.data);
+          navigator.serviceWorker.dispatchEvent(
+            new MessageEvent("message", { data: { open: `${location.origin}/charts` }, ports: [channel.port2] }),
+          );
+        }),
+    );
+    assert.equal(answered, true);
+    await page.waitForURL((url) => url.pathname === "/charts");
+    assert.equal(await page.evaluate(() => (window as Window & { samePage?: boolean }).samePage), true);
+    assert.equal((await audioState())?.paused, false);
+  });
+
   it("lists the queue and jumps to a song in it", async () => {
     await page.locator('[data-player="queue"]').click();
     const rows = page.locator(".queue-panel .queue-song");
@@ -422,6 +480,155 @@ describe("player", () => {
     await page.locator(".player .now-playing strong", { hasText: "Third Rail" }).waitFor();
     assert.equal(await page.locator('[data-player="play"]').getAttribute("aria-label"), "Play");
     await page.locator('[data-player="play"]').click();
+    await waitForSong("Third Rail");
+  });
+
+  it("waits out an outage on the same song", async () => {
+    const lost = page.locator(".player .error", { hasText: "Connection lost" });
+    await page.evaluate(() => {
+      const audio = document.querySelector<HTMLAudioElement>(".player audio");
+      if (audio) audio.currentTime = 12;
+    });
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLAudioElement>(".player audio")?.currentTime ?? 0) > 12,
+    );
+    await cut();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await lost.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(4000);
+    assert.match((await title()) ?? "", /Third Rail/);
+    assert.doesNotMatch((await page.locator(".player .now-playing").textContent()) ?? "", /preview/i);
+    await mend();
+    await waitForSong("Third Rail");
+    await lost.waitFor({ state: "detached" });
+    const back = (await audioState())?.time ?? 0;
+    assert.ok(back >= 11 && back < 25, `went on at ${back}`);
+
+    await cut();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await lost.waitFor({ timeout: 15_000 });
+    await page.locator('[data-player="play"]').click();
+    await mend();
+    await lost.waitFor({ state: "detached", timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    assert.equal((await audioState())?.paused, true);
+    await page.locator('[data-player="play"]').click();
+    await waitForSong("Third Rail");
+    assert.ok(((await audioState())?.time ?? 0) >= 11);
+  });
+
+  it("stays asleep when the sleep timer runs out during an outage", async () => {
+    const lost = page.locator(".player .error", { hasText: "Connection lost" });
+    await cut();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await lost.waitFor({ timeout: 15_000 });
+    await sleepAlmostNow();
+    await page.waitForTimeout(1000);
+    await mend();
+    await lost.waitFor({ state: "detached", timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    assert.equal((await audioState())?.paused, true);
+    await page.locator('[data-player="play"]').click();
+    await waitForSong("Third Rail");
+  });
+
+  it("stays asleep when the stream breaks while the sleep timer fades out", async () => {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForSong("Third Rail");
+    await sleepAlmostNow();
+    await page.locator(".player audio[data-fading]").waitFor({ state: "attached" });
+    await breakStream();
+    await page.waitForTimeout(1000);
+    assert.equal((await audioState())?.paused, true);
+    await page.locator('[data-player="play"]').click();
+    await waitForSong("Third Rail");
+  });
+
+  it("goes on at the same place each time the stream breaks", async () => {
+    const goTo = (time: number, rate: number) =>
+      page.evaluate(
+        ([time, rate]) => {
+          const audio = document.querySelector<HTMLAudioElement>(".player audio");
+          if (audio) Object.assign(audio, { currentTime: time, playbackRate: rate });
+        },
+        [time, rate],
+      );
+    const reach = (time: number) =>
+      page.waitForFunction(
+        (wanted) => {
+          const audio = document.querySelector<HTMLAudioElement>(".player audio");
+          return audio && !audio.paused && audio.currentTime > wanted;
+        },
+        time,
+        { timeout: 15_000 },
+      );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForSong("Third Rail");
+    await goTo(3, 1);
+    await reach(3);
+    await breakStream();
+    await reach(3);
+    await goTo(4, 3);
+    await reach(18);
+    await breakStream();
+    await waitForSong("Third Rail");
+    await reach(18);
+    assert.doesNotMatch((await page.locator(".player .now-playing").textContent()) ?? "", /preview/i);
+  });
+
+  it("can play a song again after it failed", async () => {
+    await page.route("**/api/full-song/**", (route) => route.fulfill({ status: 404 }));
+    await page.route("**/api/preview/**", (route) => route.fulfill({ status: 404 }));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator(".player .error", { hasText: "Can't play this song right now" }).waitFor({ timeout: 15_000 });
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.getByRole("button", { name: "Play", exact: true }).and(page.locator('[data-player="play"]')).click();
+    await waitForSong("Third Rail");
+    assert.equal(await page.locator(".player .error").count(), 0);
+  });
+
+  it("stops both songs when paused during a crossfade", async () => {
+    const saved = await page.evaluate(() => {
+      const queue = localStorage.getItem("soundscape:queue") ?? "{}";
+      const options = localStorage.getItem("soundscape:player-options");
+      const apart = JSON.parse(queue);
+      apart.position = 0;
+      apart.tracks.forEach((track: Record<string, unknown>, at: number) => {
+        track.album = `Album ${at}`;
+        track.albumHref = `/album/apart-${at}`;
+      });
+      return { queue, options, apart: JSON.stringify(apart) };
+    });
+    const restore = (queue: string, options: string | null) =>
+      page.evaluate(
+        ([queue, options]) => {
+          localStorage.setItem("soundscape:queue", queue ?? "");
+          if (options === null) localStorage.removeItem("soundscape:player-options");
+          else localStorage.setItem("soundscape:player-options", options);
+          localStorage.removeItem("soundscape:player-time");
+        },
+        [queue, options] as const,
+      );
+    const go = async () => {
+      await page.goto(`${BASE_URL}/charts`, { waitUntil: "domcontentloaded" });
+      await page.locator('[data-player="play"]').click();
+    };
+    await page.locator('[data-player="play"]').click();
+    await page.goto(`${BASE_URL}/health`);
+    await restore(saved.apart, JSON.stringify({ ...JSON.parse(saved.options ?? "{}"), crossfade: 6 }));
+    await go();
+    await waitForSong("First Light");
+    await nearTheEnd(9);
+    await page.waitForFunction(() => document.querySelectorAll(".player audio").length === 2, null, {
+      timeout: 15_000,
+    });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => document.querySelectorAll(".player audio").length === 1, null, { timeout: 1500 });
+    assert.equal((await audioState())?.paused, true);
+    assert.match((await title()) ?? "", /Second Wind/);
+    await page.goto(`${BASE_URL}/health`);
+    await restore(saved.queue, saved.options);
+    await go();
     await waitForSong("Third Rail");
   });
 
@@ -502,16 +709,10 @@ describe("player", () => {
   });
 
   it("stays asleep when the song ends while the sleep timer fades out", async () => {
-    await page.evaluate(() => {
-      const real = window.setTimeout.bind(window);
-      window.setTimeout = ((run: () => void, wait?: number) =>
-        real(run, wait && wait > 600_000 ? 200 : wait)) as typeof window.setTimeout;
-    });
     const before = (await title()) ?? "";
     const volume = await page.evaluate(() => document.querySelector<HTMLAudioElement>(".player audio")?.volume);
     await nearTheEnd(5);
-    await page.locator('[data-player="sleep"]').click();
-    await page.getByRole("button", { name: "In 15 minutes" }).click();
+    await sleepAlmostNow();
     await page.waitForFunction(
       (playing) => (document.querySelector(".player .now-playing strong")?.textContent ?? "") !== playing,
       before,
@@ -544,6 +745,54 @@ describe("player", () => {
     await row.getByRole("button", { name: "Create" }).click();
     await row.getByText("Added to Fresh Finds").waitFor();
     assert.deepEqual(playlistCalls, ["updatePlaylist e2e-trip e2e-song-2", "createPlaylist Fresh Finds e2e-song-2"]);
+  });
+
+  it("doesn't remove another song when the playlist changed meanwhile", async () => {
+    await page.goto(`${BASE_URL}/music?playlist=e2e-trip`, { waitUntil: "domcontentloaded" });
+    await waitForSongs(page);
+    tripSongs = [SONGS[2], SONGS[0], SONGS[1]];
+    playlistCalls.length = 0;
+    const remove = async (name: string) => {
+      const row = page.locator(".music-songs li", { hasText: name });
+      await row.getByLabel(`More for ${name}`).click();
+      await row.getByRole("button", { name: "Remove from playlist" }).click();
+    };
+    await remove("First Light");
+    await page.getByText("The playlist changed. Reload it and try again.").waitFor();
+    assert.deepEqual(playlistCalls, []);
+    await page.waitForFunction(() => document.querySelectorAll(".music-songs li").length === 3);
+    await remove("Third Rail");
+    await page.getByText("Removed from playlist").waitFor();
+    assert.equal(playlistCalls.length, 1);
+  });
+
+  it("doesn't let a slow list replace a song started later", async () => {
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    tripSongs = Array.from({ length: 300 }, (_, at) => SONGS[at % SONGS.length]);
+    await page.goto(`${BASE_URL}/music?playlist=e2e-trip`, { waitUntil: "domcontentloaded" });
+    await waitForSongs(page);
+    await page.route("**/api/music/list?**", async (route) => {
+      await slow;
+      await route.fulfill({ json: { songs: [{ trackId: "late", title: "Late Song", artist: "Late Band" }] } });
+    });
+    const asked = page.waitForRequest((request) => request.url().includes("/api/music/list"));
+    await page.locator(".music-play").click();
+    await asked;
+    await page
+      .locator(".music-songs li", { hasText: "Second Wind" })
+      .first()
+      .getByRole("button", { name: /^(▶ Play|♪ Playing)$/ })
+      .click();
+    await waitForSong("Second Wind");
+    const answered = page.waitForResponse((response) => response.url().includes("/api/music/list"));
+    answer();
+    await answered;
+    await page.waitForFunction(() => document.querySelector<HTMLButtonElement>(".music-play")?.disabled === false);
+    assert.match((await title()) ?? "", /Second Wind/);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   it("shuffles the whole library, not just one page", async () => {
@@ -597,6 +846,19 @@ describe("player", () => {
     const title = page.locator(".music-song strong a", { hasText: "First Light" });
     await title.waitFor();
     assert.match((await title.getAttribute("href")) ?? "", /^\/track\//);
+  });
+
+  it("shows a song loved on its page as loved in the player", async () => {
+    const heart = page.locator(".player .player-love");
+    await page.locator(".music-song strong a", { hasText: "First Light" }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/track/"));
+    await page.locator('.player .player-love[aria-label="Love First Light"]').waitFor();
+    const love = page.locator("main .follow-button").first();
+    await love.click();
+    await page.locator('.player .player-love[aria-label="Unlove First Light"]').waitFor({ timeout: 10_000 });
+    await love.click();
+    await page.locator('.player .player-love[aria-label="Love First Light"]').waitFor({ timeout: 10_000 });
+    assert.equal(await heart.getAttribute("aria-pressed"), "false");
   });
 
   it("shows the album of a song played from the home page", async () => {
@@ -800,8 +1062,16 @@ describe("player", () => {
       await shuffleOn.waitFor({ timeout: 5000 });
       await shuffleOn.click();
       await pageAudio(`${saved}.shuffle === false`);
+      await other.route("**/api/devices/command", (route) =>
+        route.fulfill({ status: 503, json: { error: "The server is busy." } }),
+      );
+      await bar.getByRole("button", { name: "Shuffle on Chrome on Linux", pressed: false }).click();
+      await bar.getByText("The server is busy.").waitFor();
+      await bar.getByRole("button", { name: "Shuffle on Chrome on Linux", pressed: false }).waitFor({ timeout: 1000 });
+      await other.unrouteAll({ behavior: "ignoreErrors" });
       await bar.getByRole("button", { name: "Repeat on Chrome on Linux: off" }).click();
       await pageAudio(`${saved}.repeat === "all"`);
+      await bar.getByText("The server is busy.").waitFor({ state: "detached" });
       await bar.getByRole("button", { name: "Repeat on Chrome on Linux: all" }).click();
       await pageAudio(`${saved}.repeat === "one"`);
       await bar.getByRole("button", { name: "Repeat on Chrome on Linux: one" }).click();
@@ -939,7 +1209,9 @@ describe("player", () => {
   });
 
   it("lets the Android app's own player do all the playing inside the app", async () => {
-    const context = await browser.newContext();
+    const context = await browser.newContext({
+      userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/150.0 Mobile SoundscapeAndroid/0.10.0",
+    });
     await context.addInitScript({
       content: `
         window.soundscapeDeviceId = "e2ephone00002";
@@ -953,7 +1225,7 @@ describe("player", () => {
     const sent = () =>
       phone.evaluate(() =>
         ((window as unknown as { soundscapeSent: string[] }).soundscapeSent ?? []).map(
-          (each) => JSON.parse(each) as { do: string; tracks?: { title: string }[]; position?: number },
+          (each) => JSON.parse(each) as { do: string; tracks?: { title: string; level?: number }[]; position?: number },
         ),
       );
     try {
@@ -979,6 +1251,10 @@ describe("player", () => {
       );
       const take = (await sent()).find((each) => each.do === "take");
       assert.equal(take?.tracks?.[take.position ?? 0]?.title, "Second Wind");
+      assert.deepEqual(
+        take?.tracks?.map((track) => track.level),
+        SONGS.map(() => 0.631),
+      );
       await phone.waitForTimeout(1000);
       assert.equal(
         await phone.evaluate(() => {
@@ -1012,6 +1288,11 @@ describe("player", () => {
       await phone.waitForFunction(() =>
         (window as unknown as { soundscapeSent: string[] }).soundscapeSent.some((each) => each.includes('"pause"')),
       );
+      await phone.evaluate(() => navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => undefined));
+      await phone.goto(`${BASE_URL}/settings`, { waitUntil: "domcontentloaded" });
+      await phone.getByLabel("Crossfade between songs").waitFor({ state: "detached" });
+      await phone.getByLabel("Level the volume between songs").waitFor();
+      await phone.waitForFunction(async () => (await navigator.serviceWorker.getRegistration("/")) === undefined);
     } finally {
       await context.close();
     }

@@ -2,10 +2,7 @@ import Link from "next/link";
 import Cover from "@/components/cover";
 import { ArtistLink } from "@/components/music-links";
 import type { TopAlbum } from "@/lib/albums";
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
+import { plural } from "@/lib/text";
 
 export default function AlbumList({ albums }: { albums: TopAlbum[] }) {
   return (

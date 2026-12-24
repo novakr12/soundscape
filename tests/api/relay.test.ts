@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
+import { sql } from "../../lib/postgres";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 process.env.AUTH_SECRET ??= "test-only-secret";
@@ -72,5 +73,25 @@ describe("ListenBrainz relay for songs played in Soundscape", () => {
     received.length = 0;
     await relay.relayPlay(other.userId, { artist: "In Flames", title: "Bullet Ride", playedAt: new Date() });
     assert.equal(received.length, 0);
+  });
+
+  it("keeps the queue of someone whose token can't be read, and still sends the others", async () => {
+    received.length = 0;
+    const secret = process.env.AUTH_SECRET;
+    await relay.saveRelay(other.userId, "other-token");
+    process.env.AUTH_SECRET = "another-secret";
+    await relay.saveRelay(user.userId, "lb-token");
+    process.env.AUTH_SECRET = secret;
+    for (const userId of [user.userId, other.userId]) {
+      await sql`INSERT INTO relay_queue (user_id, body) VALUES (${userId}, ${sql.json({ listen_type: "single" })})`;
+    }
+    assert.equal(await relay.getRelay(user.userId), null);
+    await relay.flushRelayQueue();
+    assert.deepEqual(
+      received.map((each) => each.auth),
+      ["Token other-token"],
+    );
+    assert.equal(await relay.queuedForUser(user.userId), 1);
+    assert.equal(await relay.queuedForUser(other.userId), 0);
   });
 });

@@ -2,13 +2,10 @@
 
 import { useEffect, useState } from "react";
 import type { CoverProgress } from "@/lib/covers";
+import { plural } from "@/lib/text";
 import { coverProgress } from "./actions";
 
 const POLL_MS = 2000;
-
-function songs(count: number) {
-  return `${count.toLocaleString("en")} ${count === 1 ? "song" : "songs"}`;
-}
 
 export default function CoverStatus({ initial }: { initial: CoverProgress }) {
   const [progress, setProgress] = useState(initial);
@@ -18,8 +15,8 @@ export default function CoverStatus({ initial }: { initial: CoverProgress }) {
   useEffect(() => {
     if (progress.done) return;
     const timer = setTimeout(async () => {
-      const latest = await coverProgress();
-      if (latest) setProgress(latest);
+      const latest = await coverProgress().catch(() => null);
+      setProgress((current) => latest ?? { ...current });
     }, POLL_MS);
     return () => clearTimeout(timer);
   }, [progress]);
@@ -30,13 +27,13 @@ export default function CoverStatus({ initial }: { initial: CoverProgress }) {
     <section className="cover-status" aria-live="polite">
       {progress.done ? (
         <p>
-          Album covers: found {progress.found.toLocaleString("en")} for {songs(progress.total)}.
+          Album covers: found {progress.found.toLocaleString("en")} for {plural(progress.total, "song")}.
         </p>
       ) : (
         <>
           <p>
             {progress.checked < progress.total
-              ? `Finding album covers: ${progress.checked.toLocaleString("en")} of ${songs(progress.total)} checked, `
+              ? `Finding album covers: ${progress.checked.toLocaleString("en")} of ${plural(progress.total, "song")} checked, `
               : "Checking the Cover Art Archive and Navidrome for songs Deezer couldn't find, "}
             {progress.found.toLocaleString("en")} found so far.
           </p>

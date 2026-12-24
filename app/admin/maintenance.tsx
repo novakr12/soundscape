@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useConfirm } from "@/components/confirm-dialog";
+import { plural } from "@/lib/text";
 import {
   type DuplicateSongsResult,
   type DuplicatesResult,
@@ -14,10 +15,6 @@ import {
 } from "./actions";
 
 const SONG_PREVIEW_LIMIT = 20;
-
-function count(value: number, word: string) {
-  return `${value.toLocaleString("en")} ${word}${value === 1 ? "" : "s"}`;
-}
 
 export default function Maintenance() {
   const [duplicates, setDuplicates] = useState<DuplicatesResult | null>(null);
@@ -48,7 +45,7 @@ export default function Maintenance() {
           {running === "find" ? "Looking…" : "Find duplicate plays"}
         </button>
         {duplicates?.error && <p className="error">{duplicates.error}</p>}
-        {duplicates?.removed !== undefined && <p>Removed {count(duplicates.removed, "duplicate play")}.</p>}
+        {duplicates?.removed !== undefined && <p>Removed {plural(duplicates.removed, "duplicate play")}.</p>}
         {duplicates?.users && duplicates.removed === undefined && (
           <>
             {duplicates.users.length === 0 ? (
@@ -57,7 +54,7 @@ export default function Maintenance() {
               <ul>
                 {duplicates.users.map((user) => (
                   <li key={user.username}>
-                    {user.username}: {count(user.duplicates, "duplicate")}
+                    {user.username}: {plural(user.duplicates, "duplicate")}
                   </li>
                 ))}
               </ul>
@@ -68,13 +65,13 @@ export default function Maintenance() {
                 className="danger-button"
                 disabled={running !== null}
                 onClick={async () => {
-                  const label = `Remove ${count(totalDuplicates, "duplicate")}`;
+                  const label = `Remove ${plural(totalDuplicates, "duplicate")}`;
                   if (!(await confirm(`${label}?`, { message: "The first play of each stays.", confirmLabel: label })))
                     return;
                   run("remove", removeDuplicates, setDuplicates);
                 }}
               >
-                {running === "remove" ? "Removing…" : `Remove ${count(totalDuplicates, "duplicate")}`}
+                {running === "remove" ? "Removing…" : `Remove ${plural(totalDuplicates, "duplicate")}`}
               </button>
             )}
           </>
@@ -93,7 +90,7 @@ export default function Maintenance() {
           {running === "find-songs" ? "Looking…" : "Find duplicate songs"}
         </button>
         {duplicateSongs?.error && <p className="error">{duplicateSongs.error}</p>}
-        {duplicateSongs?.merged !== undefined && <p>Merged {count(duplicateSongs.merged, "duplicate song")}.</p>}
+        {duplicateSongs?.merged !== undefined && <p>Merged {plural(duplicateSongs.merged, "duplicate song")}.</p>}
         {duplicateSongs?.duplicates && duplicateSongs.merged === undefined && (
           <>
             {totalSongDuplicates === 0 ? (
@@ -102,8 +99,8 @@ export default function Maintenance() {
               <ul>
                 {duplicateSongs.duplicates.slice(0, SONG_PREVIEW_LIMIT).map((item) => (
                   <li key={item.fromId}>
-                    {item.fromTitle} · {item.fromArtist} ({count(item.fromPlays, "play")}) → {item.intoArtist} (
-                    {count(item.intoPlays, "play")})
+                    {item.fromTitle} · {item.fromArtist} ({plural(item.fromPlays, "play")}) → {item.intoArtist} (
+                    {plural(item.intoPlays, "play")})
                   </li>
                 ))}
                 {totalSongDuplicates > SONG_PREVIEW_LIMIT && (
@@ -117,7 +114,7 @@ export default function Maintenance() {
                 className="danger-button"
                 disabled={running !== null}
                 onClick={async () => {
-                  const label = `Merge ${count(totalSongDuplicates, "duplicate song")}`;
+                  const label = `Merge ${plural(totalSongDuplicates, "duplicate song")}`;
                   if (
                     !(await confirm(`${label}?`, {
                       message: "Plays, likes, aliases, and covers are combined onto one song.",
@@ -128,7 +125,7 @@ export default function Maintenance() {
                   run("merge-songs", mergeDuplicateSongsAction, setDuplicateSongs);
                 }}
               >
-                {running === "merge-songs" ? "Merging…" : `Merge ${count(totalSongDuplicates, "duplicate song")}`}
+                {running === "merge-songs" ? "Merging…" : `Merge ${plural(totalSongDuplicates, "duplicate song")}`}
               </button>
             )}
           </>
@@ -149,7 +146,7 @@ export default function Maintenance() {
           <p>
             {navidromeCovers.updated === 0
               ? "No covers needed updating."
-              : `Updated ${count(navidromeCovers.updated, "cover")} from Navidrome.`}
+              : `Updated ${plural(navidromeCovers.updated, "cover")} from Navidrome.`}
           </p>
         )}
       </div>

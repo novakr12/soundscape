@@ -1,5 +1,5 @@
 import { matchMissingTracks } from "../lib/deezer";
-import { ImportError, importFromListenBrainz } from "../lib/listenbrainz";
+import { finishListenBrainzImport, ImportError, startListenBrainzImport } from "../lib/listenbrainz";
 import { sql } from "../lib/postgres";
 import { userExists } from "../lib/users";
 
@@ -13,10 +13,11 @@ async function main() {
   try {
     if (!(await userExists(userId))) throw new ImportError(`No account named ${userId}`);
 
-    const result = await importFromListenBrainz(userId, listenBrainzUser);
+    const result = await startListenBrainzImport(userId, listenBrainzUser);
+    await finishListenBrainzImport(userId, result);
     console.log(
       `Imported ${result.imported} listens from ListenBrainz user ${listenBrainzUser} into ${userId} ` +
-        `(${result.skipped} skipped, ${result.catalogNodesCreated} new catalog nodes${result.truncated ? ", newest 5,000 only" : ""})`,
+        `(${result.skipped} skipped, ${result.catalogNodesCreated} new catalog nodes)`,
     );
 
     const deezer = await matchMissingTracks();

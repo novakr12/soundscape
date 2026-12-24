@@ -19,6 +19,7 @@ import {
   shortcutFor,
   shuffleAfter,
   shuffleAll,
+  shuffledPart,
   songLength,
   startingWith,
   trimPlayed,
@@ -238,6 +239,23 @@ describe("playing from a list", () => {
     assert.deepEqual(queueWindow(10, 4, 500), { from: 0, to: 10 });
     assert.deepEqual(queueWindow(1200, 100, 500), { from: 100, to: 600 });
     assert.deepEqual(queueWindow(1200, 1100, 500), { from: 700, to: 1200 });
+  });
+
+  it("shuffles songs from the whole list, not only the ones after the chosen song", () => {
+    const { picked, order } = shuffledPart(2000, 1500, 500);
+    assert.equal(picked.length, 500);
+    assert.equal(new Set(picked).size, 500);
+    assert.deepEqual(
+      picked,
+      [...picked].sort((a, b) => a - b),
+    );
+    assert.equal(picked[order[0]], 1500);
+    assert.equal(new Set(order).size, 500);
+    assert.ok(picked.some((index) => index < 1000));
+    assert.ok(picked.some((index) => index > 1500));
+    const short = shuffledPart(3, 1, 500);
+    assert.deepEqual(short.picked, [0, 1, 2]);
+    assert.equal(short.order[0], 1);
   });
 
   it("remembers the album, and only links that stay on Soundscape", () => {

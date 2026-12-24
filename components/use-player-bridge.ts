@@ -5,10 +5,8 @@ import {
   BRIDGE_VERSION,
   bridgeTracks,
   closeTopOverlay,
-  type HandBack,
   nativePort,
   readCommand,
-  readHandBack,
   remoteBridgeState,
   remoteCommand,
   savedVolume,
@@ -27,9 +25,7 @@ type BridgeRefs = {
   positionRef: RefObject<number>;
   repeatRef: RefObject<Repeat>;
   optionsRef: RefObject<PlayerOptions>;
-  handing: RefObject<unknown>;
-  skip: RefObject<{ next: () => void; previous: () => void }>;
-  handBack: RefObject<(back: HandBack) => boolean>;
+  skip: RefObject<{ play: () => void; pause: () => void; toggle: () => void; next: () => void; previous: () => void }>;
 };
 
 export function usePlayerBridge({
@@ -40,9 +36,7 @@ export function usePlayerBridge({
   positionRef,
   repeatRef,
   optionsRef,
-  handing,
   skip,
-  handBack,
 }: BridgeRefs) {
   useEffect(() => {
     window.soundscapePlayer = {
@@ -67,7 +61,6 @@ export function usePlayerBridge({
           playing: Boolean(audio.currentSrc) && !audio.paused && !audio.ended,
           volume: savedVolume(localStorage.getItem("soundscape-volume")),
           repeat: repeatRef.current,
-          handing: handing.current !== null,
         };
       },
       command: (name: unknown, value?: unknown) => {
@@ -80,22 +73,16 @@ export function usePlayerBridge({
         }
         const audio = audioRef.current;
         if (!command || !audio) return false;
-        if (command === "play") audio.play().catch(() => {});
-        else if (command === "pause") audio.pause();
-        else if (command === "toggle") {
-          if (audio.paused) audio.play().catch(() => {});
-          else audio.pause();
-        } else if (command === "next") skip.current.next();
+        if (command === "play") skip.current.play();
+        else if (command === "pause") skip.current.pause();
+        else if (command === "toggle") skip.current.toggle();
+        else if (command === "next") skip.current.next();
         else if (command === "previous") skip.current.previous();
         else if (typeof value === "number" && Number.isFinite(value)) {
           const known = tracksRef.current[orderRef.current[positionRef.current]]?.duration;
           audio.currentTime = seekTarget(0, value, songLength(audio.duration, known));
         } else return false;
         return true;
-      },
-      handBack: (value: unknown) => {
-        const back = readHandBack(value, orderRef.current.length);
-        return back ? handBack.current(back) : false;
       },
       closeOverlay: () => {
         if (closeTopOverlay()) return true;
@@ -111,5 +98,5 @@ export function usePlayerBridge({
     return () => {
       delete window.soundscapePlayer;
     };
-  }, [away, audioRef, tracksRef, orderRef, positionRef, repeatRef, optionsRef, handing, skip, handBack]);
+  }, [away, audioRef, tracksRef, orderRef, positionRef, repeatRef, optionsRef, skip]);
 }

@@ -2,7 +2,6 @@
 
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { BRIDGE_EVENTS, nativePort } from "@/lib/app-bridge";
-import { isServo } from "@/lib/cover-canvas";
 import { type Repeat, songLength } from "@/lib/play-queue";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
 import {
@@ -70,12 +69,18 @@ const STILL_AFTER_MS = 600;
 
 export function PlayPauseButton({
   audio,
+  waiting,
+  onToggle,
   active = true,
 }: {
   audio: RefObject<HTMLAudioElement | null>;
+  waiting: boolean;
+  onToggle: () => void;
   active?: boolean;
 }) {
-  const [{ paused, loading }, setState] = useState({ paused: true, loading: false });
+  const [state, setState] = useState({ paused: true, loading: false });
+  const paused = state.paused && !waiting;
+  const loading = state.loading || waiting;
 
   useEffect(() => {
     if (!active) return;
@@ -114,12 +119,7 @@ export function PlayPauseButton({
       data-player="play"
       aria-label={paused ? "Play" : "Pause"}
       title={paused ? "Play (Space)" : "Pause (Space)"}
-      onClick={() => {
-        const element = audio.current;
-        if (!element) return;
-        if (element.paused) element.play().catch(() => {});
-        else element.pause();
-      }}
+      onClick={onToggle}
     >
       {paused ? <PlayIcon size={22} /> : <PauseIcon size={22} />}
     </button>
@@ -130,59 +130,37 @@ const RETAP_MS = 1000;
 
 type Capturable = HTMLAudioElement & { captureStream?: () => MediaStream };
 
-type Tap =
-  | {
-      kind: "stream";
-      stream: MediaStream;
-      analyser: AnalyserNode;
-      track?: MediaStreamTrack;
-      source?: MediaStreamAudioSourceNode;
-    }
-  | {
-      kind: "element";
-      analyser: AnalyserNode;
-      source: MediaElementAudioSourceNode;
-    };
+type Tap = {
+  stream: MediaStream;
+  analyser: AnalyserNode;
+  track?: MediaStreamTrack;
+  source?: MediaStreamAudioSourceNode;
+};
 
 let sharedContext: AudioContext | null = null;
 const taps = new WeakMap<HTMLAudioElement, Tap>();
 let webWatchers = 0;
 let appWatchers = 0;
-let routesOutput = false;
 
 function tapFor(element: Capturable, context: AudioContext): Tap | null {
   const known = taps.get(element);
   if (known) return known;
+  if (typeof element.captureStream !== "function") return null;
   try {
     const analyser = context.createAnalyser();
     analyser.fftSize = WEB_SPECTRUM_BINS * 2;
     analyser.minDecibels = MIN_DECIBELS;
     analyser.maxDecibels = MAX_DECIBELS;
-    if (typeof element.captureStream === "function") {
-      const stream = element.captureStream();
-      const tap: Tap = { kind: "stream", stream, analyser };
-      taps.set(element, tap);
-      return tap;
-    }
-    if (
-      typeof context.createMediaElementSource === "function" &&
-      !isServo(typeof navigator !== "undefined" ? navigator.userAgent : "")
-    ) {
-      const source = context.createMediaElementSource(element);
-      source.connect(analyser);
-      source.connect(context.destination);
-      routesOutput = true;
-      const tap: Tap = { kind: "element", analyser, source };
-      taps.set(element, tap);
-      return tap;
-    }
-    return null;
+    const stream = element.captureStream();
+    const tap: Tap = { stream, analyser };
+    taps.set(element, tap);
+    return tap;
   } catch {
     return null;
   }
 }
 
-function followNewestTrack(tap: Extract<Tap, { kind: "stream" }>, context: AudioContext) {
+function followNewestTrack(tap: Tap, context: AudioContext) {
   const tracks = tap.stream.getAudioTracks();
   const newest = tracks.at(-1);
   for (const old of tracks.slice(0, -1)) {
@@ -220,7 +198,7 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
       if (!tap) return;
       tap.analyser.smoothingTimeConstant = BOUNCE_PROFILES[options.visualizerBounce].smoothing;
     }
-    if (tap.kind === "stream") followNewestTrack(tap, context);
+    followNewestTrack(tap, context);
     tap.analyser.getByteFrequencyData(bins);
     levels = shapeSpectrum(bins, levels, options.visualizerBars, options.visualizerBounce);
     paint(levels);
@@ -230,7 +208,7 @@ function watchElement(element: HTMLAudioElement, options: PlayerOptions, paint: 
     document.removeEventListener("pointerdown", wake);
     element.removeEventListener("play", wake);
     webWatchers = Math.max(0, webWatchers - 1);
-    if (webWatchers === 0 && !routesOutput) context.suspend().catch(() => {});
+    if (webWatchers === 0) context.suspend().catch(() => {});
   };
 }
 

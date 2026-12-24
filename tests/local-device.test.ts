@@ -42,11 +42,24 @@ describe("local device state", () => {
   });
 
   it("hands off a window of the queue around the current song", () => {
-    const handed = handOffQueue(playback(), 42);
+    const handed = handOffQueue(playback(), 42, true);
     assert.ok(handed);
     assert.equal(handed.position, HAND_BACK_BEFORE);
     assert.equal(handed.tracks[handed.position]?.trackId, "t60");
     assert.equal(handed.time, 42);
-    assert.equal(handOffQueue(playback({ order: [] }), 0), null);
+    assert.ok(handed.tracks.every((track) => !("level" in track)));
+    assert.equal(handOffQueue(playback({ order: [] }), 0, true), null);
+  });
+
+  it("hands each song its level, looking past the window for the album", () => {
+    const loud = { gain: { track: -6, album: -4 } };
+    const tracks = songs.map((song, at) => (at === 9 || at === 10 ? { ...song, album: "X", ...loud } : song));
+    const queue = playback({ tracks: [...tracks, { trackId: "z", title: "Z", artist: "Artist", ...loud }] });
+    queue.order = queue.tracks.map((_, at) => at);
+    const levels = handOffQueue(queue, 0, true)?.tracks.map((track) => track.level);
+    assert.equal(levels?.[0], 0.631);
+    assert.equal(levels?.[1], undefined);
+    assert.equal(levels?.at(-1), 0.501);
+    assert.ok(handOffQueue(queue, 0, false)?.tracks.every((track) => track.level === undefined));
   });
 });

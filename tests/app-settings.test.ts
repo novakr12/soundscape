@@ -178,7 +178,6 @@ describe("readAndroidPush", () => {
     version: "0.4.0",
     connected: true,
     user: "ana",
-    background_playback: true,
     notifications: true,
     notifications_allowed: false,
     downloads_wifi_only: true,

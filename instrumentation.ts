@@ -4,9 +4,11 @@ export async function register() {
   const { sql } = await import("./lib/postgres");
   const applied = await migrate(sql);
   if (applied.length > 0) console.log(`PostgreSQL: applied ${applied.join(", ")}`);
+  const { nameSymbolIds } = await import("./lib/library-edits");
+  const { recordError, removeOldErrors } = await import("./lib/errors");
+  await nameSymbolIds().catch((error) => recordError("naming songs made of symbols", error));
   const { removeExpired } = await import("./lib/kv");
   const { every } = await import("./lib/jobs");
-  const { removeOldErrors } = await import("./lib/errors");
   every("cleanup", 10 * 60 * 1000, async () => {
     await removeExpired();
     await removeOldErrors();

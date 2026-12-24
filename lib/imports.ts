@@ -22,7 +22,7 @@ export type ImportResult = {
 };
 
 const PLAYS_PER_INSERT = 5000;
-const MAX_TEXT = 300;
+export const MAX_TEXT = 300;
 const ALLOWED_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const MAX_DURATION_MS = 2_147_483_647;
 
@@ -104,7 +104,10 @@ export async function importListens(userId: string, listens: Listen[], tx?: Tran
       durationMs: seen?.durationMs ?? validDurationMs(l.durationMs) ?? null,
     });
   }
-  const created = await saveTracks([...uniqueTracks.values()], db);
+  const created = await saveTracks(
+    [...uniqueTracks.values()].sort((a, b) => (a.trackId < b.trackId ? -1 : 1)),
+    db,
+  );
 
   const albumLinks = valid.flatMap((listen, i) =>
     listen.album ? [{ trackId: resolved[i].trackId, album: listen.album, number: listen.trackNumber }] : [],

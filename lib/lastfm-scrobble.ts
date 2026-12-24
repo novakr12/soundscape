@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { request } from "./http";
 import { deleteValues, takeLock } from "./kv";
 import { sql } from "./postgres";
-import { decrypt, encrypt } from "./servers";
+import { encrypt, tryDecrypt } from "./servers";
 
 const api = () => process.env.LASTFM_API_URL ?? "https://ws.audioscrobbler.com/2.0/";
 const authPage = () => process.env.LASTFM_AUTH_URL ?? "https://www.last.fm/api/auth/";
@@ -82,14 +82,19 @@ async function call(params: Record<string, string>, method: "GET" | "POST" = "PO
 }
 
 export async function getLastfmScrobbling(userId: string): Promise<LastfmScrobbling | null> {
-  const [row] = await sql`SELECT lastfm_user, needs_reconnect FROM lastfm_scrobbling WHERE user_id = ${userId}`;
-  return row ? { lastfmUser: row.lastfm_user, needsReconnect: row.needs_reconnect } : null;
+  const [row] = await sql`
+    SELECT lastfm_user, needs_reconnect, session_key FROM lastfm_scrobbling WHERE user_id = ${userId}`;
+  if (!row) return null;
+  return {
+    lastfmUser: row.lastfm_user,
+    needsReconnect: row.needs_reconnect || tryDecrypt(row.session_key, "lastfm") === null,
+  };
 }
 
 async function sessionKey(userId: string): Promise<string | null> {
   const [row] = await sql`
     SELECT session_key FROM lastfm_scrobbling WHERE user_id = ${userId} AND NOT needs_reconnect`;
-  return row ? decrypt(row.session_key, "lastfm") : null;
+  return row ? tryDecrypt(row.session_key, "lastfm") : null;
 }
 
 export async function connectLastfm(userId: string, token: string): Promise<LastfmScrobbling> {

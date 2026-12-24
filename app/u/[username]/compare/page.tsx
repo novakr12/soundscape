@@ -6,6 +6,7 @@ import { ArtistLink, SongLink } from "@/components/music-links";
 import { type ComparedArtist, compareYears } from "@/lib/compare";
 import { isPrivate } from "@/lib/privacy";
 import { requireUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 import { formatListeningTime, localDay } from "@/lib/time";
 import { userExists } from "@/lib/users";
 import type { Viewpoint } from "@/lib/viewpoint";
@@ -14,10 +15,6 @@ type Props = {
   params: Promise<{ username: string }>;
   searchParams: Promise<{ year?: string }>;
 };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const username = (await params).username.toLowerCase();

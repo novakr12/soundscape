@@ -1,5 +1,5 @@
 import type { TransactionSql } from "postgres";
-import { artistIdFor, slug, songTitle } from "./catalog";
+import { artistIdFor, titleIdFor } from "./catalog";
 import { coverCacheKeys, coverUrl } from "./covers";
 import { sql } from "./postgres";
 
@@ -132,7 +132,7 @@ async function moveArtist(tx: Tx, fromId: string, intoId: string, name: string) 
     const id: string = track.id;
     const newId = id.startsWith(`${fromId}-`)
       ? `${intoId}${id.slice(fromId.length)}`
-      : `${intoId}-${slug(songTitle(track.title))}`;
+      : `${intoId}-${titleIdFor(track.title)}`;
     await moveTrack(tx, id, newId, intoId);
   }
 
@@ -145,6 +145,19 @@ async function moveArtist(tx: Tx, fromId: string, intoId: string, name: string) 
   await tx`DELETE FROM artists WHERE id = ${fromId}`;
 }
 
+export async function nameSymbolIds() {
+  await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(4206918)`;
+    const [nameless] = await tx`SELECT name FROM artists WHERE id = ''`;
+    const artistId = nameless && artistIdFor(nameless.name);
+    if (artistId) await moveArtist(tx, "", artistId, nameless.name);
+    for (const track of await tx`SELECT id, title, artist_id FROM tracks WHERE id = artist_id || '-'`) {
+      const titleId = titleIdFor(track.title);
+      if (titleId) await moveTrack(tx, track.id, `${track.id}${titleId}`, track.artist_id);
+    }
+  });
+}
+
 async function artistExists(id: string) {
   return (await sql`SELECT 1 FROM artists WHERE id = ${id}`).length > 0;
 }
@@ -152,7 +165,6 @@ async function artistExists(id: string) {
 export async function renameArtist(artistId: string, newName: string): Promise<string> {
   const name = cleanName(newName);
   const newId = artistIdFor(name);
-  if (!newId) throw new LibraryEditError("That name has no letters or digits.");
   if (!(await artistExists(artistId))) throw new LibraryEditError("That artist doesn't exist any more.");
   if (newId === artistId) {
     await sql`UPDATE artists SET name = ${name} WHERE id = ${artistId}`;
@@ -183,9 +195,7 @@ export async function renameSong(trackId: string, newTitle: string): Promise<str
   const title = cleanName(newTitle);
   const [track] = await sql`SELECT artist_id FROM tracks WHERE id = ${trackId}`;
   if (!track) throw new LibraryEditError("That song doesn't exist any more.");
-  const titleSlug = slug(songTitle(title));
-  if (!titleSlug) throw new LibraryEditError("That title has no letters or digits.");
-  const newId = `${track.artist_id}-${titleSlug}`;
+  const newId = `${track.artist_id}-${titleIdFor(title)}`;
   if (newId === trackId) {
     await sql`UPDATE tracks SET title = ${title} WHERE id = ${trackId}`;
     return trackId;

@@ -17,12 +17,9 @@ import { getNavidrome } from "@/lib/navidrome";
 import { findNavidromeArtist, type NavidromeArtistCatalog } from "@/lib/navidrome-library";
 import { routeParam } from "@/lib/route-param";
 import { currentUserId } from "@/lib/session";
+import { plural } from "@/lib/text";
 
 type Props = { params: Promise<{ artistId: string }>; searchParams?: Promise<{ name?: string }> };
-
-function plural(count: number, word: string) {
-  return `${count.toLocaleString("en")} ${word}${count === 1 ? "" : "s"}`;
-}
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const artist = await getArtist(routeParam((await params).artistId));
