@@ -85,6 +85,8 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     const kind = deviceKind(window as Window & { soundscapeDesktop?: unknown }, navigator.userAgent);
     const self = { id: deviceId(), name: givenDevice(appView()).name ?? deviceName(kind, navigator.userAgent), kind };
     let stopped = false;
+    let reporting = false;
+    let reportAgain = false;
     let live: ReturnType<typeof openLiveSource> | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -98,12 +100,22 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     };
     const report = async () => {
       if (stopped || isHeld(appView())) return;
+      if (reporting) {
+        reportAgain = true;
+        return;
+      }
+      reporting = true;
       const response = await fetch("/api/devices", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...self, state: local.current.state() }),
       }).catch(() => null);
+      reporting = false;
       if (response?.status === 401) stop();
+      if (reportAgain) {
+        reportAgain = false;
+        report();
+      }
     };
     const reportSoon = () => {
       if (timer !== undefined) return;

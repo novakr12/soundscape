@@ -137,6 +137,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [waiting, setWaiting] = useState(false);
   const playing = useRef(0);
   const fellBack = useRef(false);
+  const lookup = useRef<AbortController | null>(null);
   const autoplay = useRef(false);
   const lost = useRef<{ at: number; timer?: ReturnType<typeof setTimeout> } | null>(null);
   const retryFrom = useRef(0);
@@ -681,11 +682,14 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   }
 
   function learn(track: PlayerTrack, id: number) {
+    lookup.current?.abort();
+    lookup.current = new AbortController();
+    const { signal } = lookup.current;
     if (track.songId) {
-      if (!track.album || !track.albumHref || !track.cover) learnAlbum(track, id);
+      if (!track.album || !track.albumHref || !track.cover) learnAlbum(track, id, signal);
       return;
     }
-    fetch(`${sourceFor(track)}?info`)
+    fetch(`${sourceFor(track)}?info`, { signal })
       .then((response) => (response.ok ? response.json() : { full: false }))
       .then((info: { full?: boolean; album?: string; albumHref?: string; cover?: string }) => {
         const known = withTrackInfo(track, info);
@@ -699,8 +703,8 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       });
   }
 
-  function learnAlbum(track: PlayerTrack, id: number) {
-    fetch(`/api/listen/${encodeURIComponent(track.trackId)}?info`)
+  function learnAlbum(track: PlayerTrack, id: number, signal: AbortSignal) {
+    fetch(`/api/listen/${encodeURIComponent(track.trackId)}?info`, { signal })
       .then((response) => (response.ok ? response.json() : {}))
       .then((info: { album?: string; albumHref?: string; cover?: string }) => {
         if (!info.album && !info.cover) return;
