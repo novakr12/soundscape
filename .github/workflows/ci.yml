@@ -3,6 +3,10 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly safety net: the full suite plus `npm audit --audit-level=high`
+    # runs every Monday at 06:00 UTC even when nobody has pushed.
+    - cron: "0 6 * * 1"
 
 concurrency:
   group: ci-${{ github.ref }}
