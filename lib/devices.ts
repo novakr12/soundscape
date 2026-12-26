@@ -1,3 +1,5 @@
+import { cleanText } from "./text";
+
 export const DEVICE_KINDS = ["browser", "desktop", "android"] as const;
 
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
@@ -85,7 +87,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function text(value: unknown, longest = LONGEST_TEXT) {
-  return typeof value === "string" && value.trim() ? value.trim().slice(0, longest) : null;
+  return typeof value === "string" ? cleanText(value, longest) || null : null;
 }
 
 function finite(value: unknown) {
@@ -270,13 +272,13 @@ export function readDeviceCommand(value: unknown): DeviceCommand | null {
   }
   if (name === "take") {
     if (!Array.isArray(value.tracks)) return null;
-    const tracks = value.tracks
-      .slice(0, MOST_HANDED_TRACKS)
-      .map(readHandedTrack)
-      .filter((track): track is HandedTrack => track !== null);
-    const position = finite(value.position);
-    if (tracks.length === 0 || position === null || !Number.isInteger(position)) return null;
-    if (position < 0 || position >= tracks.length) return null;
+    const read = value.tracks.slice(0, MOST_HANDED_TRACKS).map(readHandedTrack);
+    const kept = (track: HandedTrack | null): track is HandedTrack => track !== null;
+    const tracks = read.filter(kept);
+    const asked = finite(value.position);
+    if (asked === null || !Number.isInteger(asked) || asked < 0 || asked >= read.length) return null;
+    const position = read.slice(0, asked).filter(kept).length;
+    if (position >= tracks.length) return null;
     const time = finite(value.time);
     return {
       do: "take",

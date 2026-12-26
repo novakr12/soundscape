@@ -10,6 +10,7 @@ import { durationMsOf, type Listen, MAX_TEXT } from "@/lib/imports";
 import { scrobbleToLastfm, sendNowPlayingToLastfm } from "@/lib/lastfm-scrobble";
 import { addListeningDetails, getListening, publishListening, publishPlay, setListening } from "@/lib/live";
 import { relaySubmission } from "@/lib/relay";
+import { cleanText } from "@/lib/text";
 import { userForAuthorization } from "@/lib/tokens";
 
 const MAX_LISTENS_PER_REQUEST = 1000;
@@ -56,12 +57,12 @@ export async function POST(request: Request) {
 
   if (listenType === "playing_now") {
     const metadata = payload[0].track_metadata ?? {};
-    const artist = String(metadata.artist_name ?? "").trim();
-    const title = String(metadata.track_name ?? "").trim();
+    const artist = cleanText(String(metadata.artist_name ?? ""), MAX_TEXT);
+    const title = cleanText(String(metadata.track_name ?? ""), MAX_TEXT);
     if (!artist || !title) return error(400, "artist_name and track_name are required.");
     const info = metadata.additional_info ?? {};
     const durationMs = durationMsOf(info);
-    const album = typeof metadata.release_name === "string" ? metadata.release_name : undefined;
+    const album = typeof metadata.release_name === "string" ? cleanText(metadata.release_name, MAX_TEXT) : undefined;
     after(() => sendNowPlayingToLastfm(userId, { artist, title, album, durationMs }));
     const trackId = await resolveTrackId(artist, title);
     if ((await getListening(userId))?.source === "jellyfin") {
@@ -80,19 +81,18 @@ export async function POST(request: Request) {
   }
 
   const listens: Listen[] = payload.map((listen) => ({
-    artist: String(listen.track_metadata?.artist_name ?? "")
-      .trim()
-      .slice(0, MAX_TEXT),
-    title: String(listen.track_metadata?.track_name ?? "")
-      .trim()
-      .slice(0, MAX_TEXT),
+    artist: cleanText(String(listen.track_metadata?.artist_name ?? ""), MAX_TEXT),
+    title: cleanText(String(listen.track_metadata?.track_name ?? ""), MAX_TEXT),
     playedAt: listen.listened_at ? new Date(listen.listened_at * 1000) : new Date(),
     mbid:
       typeof listen.track_metadata?.additional_info?.recording_mbid === "string"
         ? listen.track_metadata.additional_info.recording_mbid
         : undefined,
     durationMs: durationMsOf(listen.track_metadata?.additional_info),
-    album: typeof listen.track_metadata?.release_name === "string" ? listen.track_metadata.release_name : undefined,
+    album:
+      typeof listen.track_metadata?.release_name === "string"
+        ? cleanText(listen.track_metadata.release_name, MAX_TEXT)
+        : undefined,
     trackNumber: trackNumber(listen.track_metadata?.additional_info?.tracknumber),
   }));
   const { fresh, result } = await importOnce(

@@ -175,6 +175,16 @@ describe("POST /1/submit-listens", () => {
     assert.equal(await listenCount(title.slice(0, 300)), 1);
   });
 
+  it("keeps a whole batch when one song has a name the database can't store", async () => {
+    const at = Math.floor(Date.now() / 1000) - 5 * 60 * 60;
+    const odd = listen("Odd\0Name", at + 60);
+    const batch = { listen_type: "import", payload: [listen("Before Odd", at), odd, listen("After Odd", at + 120)] };
+    assert.equal((await submit(batch)).status, 200);
+    for (const title of ["Before Odd", "Odd Name", "After Odd"]) assert.equal(await listenCount(title), 1, title);
+    const playing = { listen_type: "playing_now", payload: [listen("Odd\0Name")] };
+    assert.equal((await submit(playing)).status, 200);
+  });
+
   it("queues late plays from Soundscape's own apps for Last.fm, but not other imports or resends", async (t) => {
     await sql`
       INSERT INTO lastfm_scrobbling (user_id, lastfm_user, session_key, needs_reconnect)

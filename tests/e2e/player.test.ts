@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, chromium, type Page, type Route } from "playwright";
 import { volumeGain } from "../../lib/volume";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
@@ -152,6 +152,22 @@ async function waitForSong(name: string) {
     name,
     { timeout: 30_000 },
   );
+}
+
+async function logIn(target: Page) {
+  await target.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded" });
+  await target.fill('input[name="username"]', USERNAME);
+  await target.fill('input[name="password"]', PASSWORD);
+  await target.click('button[type="submit"]');
+  await target.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30_000 });
+}
+
+async function until(happened: () => boolean, what: string) {
+  const deadline = Date.now() + 15_000;
+  while (!happened()) {
+    assert.ok(Date.now() < deadline, what);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 async function waitForSongs(target: Page) {
@@ -1331,6 +1347,88 @@ describe("player", () => {
         { timeout: 30_000 },
       );
       await phone.locator('[data-player="play"]').click();
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("tells other devices one song at a time while skipping fast, ending with the right one", async () => {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    tab.on("pageerror", (error) => problems.push(`fast ${tab.url()}: ${error.message}`));
+    const held: Route[] = [];
+    const shown = (name: string) => tab.locator(".player .now-playing strong", { hasText: name }).waitFor();
+    const songIn = (route: Route) => route.request().postDataJSON().state.track.title;
+    try {
+      await logIn(tab);
+      await tab.goto(`${BASE_URL}/music?album=e2e-album`, { waitUntil: "domcontentloaded" });
+      await waitForSongs(tab);
+      await tab.locator(".music-songs li").first().getByRole("button", { name: "▶ Play" }).click();
+      await shown("First Light");
+      await tab.locator('[data-player="repeat"]').click();
+      await tab.route("**/api/devices", (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        held.push(route);
+      });
+      const next = tab.locator('[data-player="next"]');
+      await next.click();
+      await shown("Second Wind");
+      await until(() => held.length > 0, "nothing was reported");
+      for (const name of ["Third Rail", "First Light", "Second Wind", "Third Rail"]) {
+        await next.click();
+        await shown(name);
+      }
+      await tab.waitForTimeout(600);
+      assert.equal(held.length, 1, "a report started before the last one was answered");
+      await held[0].continue();
+      await until(() => held.length > 1, "the last song was never reported");
+      assert.equal(songIn(held[1]), "Third Rail");
+      await tab.waitForTimeout(600);
+      assert.equal(held.length, 2, "a report started before the last one was answered");
+    } finally {
+      await tab.unrouteAll({ behavior: "ignoreErrors" });
+      await context.close();
+    }
+  });
+
+  it("uses the Android app's player when it shows up after the page has loaded", async () => {
+    const context = await browser.newContext({
+      userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/150.0 Mobile SoundscapeAndroid/0.10.0",
+    });
+    const phone = await context.newPage();
+    phone.on("pageerror", (error) => problems.push(`late phone ${phone.url()}: ${error.message}`));
+    type App = { soundscapeSent: string[]; soundscapePlayer?: { native: boolean } };
+    const told = (what: string) =>
+      phone.waitForFunction(
+        (wanted) =>
+          (window as unknown as App).soundscapeSent
+            .map((each) => JSON.parse(each) as { do: string; tracks?: { title: string }[]; position?: number })
+            .find((each) => each.do === wanted),
+        what,
+        { timeout: 15_000 },
+      );
+    try {
+      await logIn(phone);
+      await phone.goto(`${BASE_URL}/music?album=e2e-album`, { waitUntil: "domcontentloaded" });
+      await waitForSongs(phone);
+      await phone.waitForFunction(() => (window as unknown as App).soundscapePlayer?.native === false);
+      await phone.evaluate(() => {
+        const sent: string[] = [];
+        Object.assign(window, {
+          soundscapeSent: sent,
+          soundscapeNative: { postMessage: sent.push.bind(sent) },
+        });
+        window.dispatchEvent(new Event("soundscape-native-ready"));
+      });
+      await told("hello");
+      await phone.waitForFunction(() => (window as unknown as App).soundscapePlayer?.native === true);
+      await phone.locator(".music-songs li").nth(1).getByRole("button", { name: "▶ Play" }).click();
+      const take = await (await told("take")).jsonValue();
+      assert.equal(take?.tracks?.[take.position ?? 0]?.title, "Second Wind");
+      assert.equal(
+        await phone.evaluate(() => document.querySelector<HTMLAudioElement>(".player audio")?.paused ?? true),
+        true,
+      );
     } finally {
       await context.close();
     }

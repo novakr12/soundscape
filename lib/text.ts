@@ -2,6 +2,14 @@ export function plural(count: number, word: string, many = `${word}s`) {
   return `${count.toLocaleString("en")} ${count === 1 ? word : many}`;
 }
 
+export function cleanText(value: string, longest: number) {
+  return value
+    .replaceAll("\0", " ")
+    .trim()
+    .slice(0, longest)
+    .replace(/[\uD800-\uDBFF]$/, "");
+}
+
 export function songClock(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const whole = Math.floor(seconds);

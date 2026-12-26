@@ -3,8 +3,10 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { admins, getAccounts, getLastBackup, getLibraryStatus, isAdmin } from "../../lib/admin";
 import { importListens } from "../../lib/imports";
 import { deleteValues, getValue, keys, setValue } from "../../lib/kv";
+import { startSession } from "../../lib/sessions";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
+const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const user = testUser();
 const savedAdmins = process.env.ADMIN_USERS;
 const savedBackup = { value: null as string | null };
@@ -38,6 +40,15 @@ describe("admin", () => {
     assert.equal(isAdmin(null), false);
     delete process.env.ADMIN_USERS;
     assert.equal(isAdmin("admin"), false);
+  });
+
+  it("keeps the admin page from everyone else", async () => {
+    const cookie = `soundscape_session=${await startSession(user.userId)}`;
+    for (const headers of [{ cookie: "" }, { cookie }]) {
+      const page = await fetch(`${BASE_URL}/admin`, { headers });
+      assert.equal(page.status, 404);
+      assert.doesNotMatch(await page.text(), /Last backup|Recent errors/i);
+    }
   });
 
   it("lists accounts with their plays and last play", async () => {

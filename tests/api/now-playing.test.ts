@@ -4,6 +4,7 @@ import { importListens } from "../../lib/imports";
 import { clearListening, setListening } from "../../lib/live";
 import { nowPlaying } from "../../lib/now-playing";
 import { setPrivate } from "../../lib/privacy";
+import { startSession } from "../../lib/sessions";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
@@ -43,6 +44,27 @@ describe("now playing image", () => {
     assert.deepEqual(await nowPlaying(user.userId), { state: "private" });
     await setPrivate(user.userId, false);
     assert.deepEqual(await nowPlaying("no_such_listener_here"), { state: "missing" });
+  });
+
+  it("streams a private listener's activity only to themselves", async () => {
+    const live = async (cookie?: string) => {
+      const abort = new AbortController();
+      const response = await fetch(`${BASE_URL}/api/live/${user.userId}`, {
+        headers: cookie ? { cookie } : {},
+        signal: abort.signal,
+      });
+      abort.abort();
+      return response.status;
+    };
+    const own = `soundscape_session=${await startSession(user.userId)}`;
+    assert.equal(await live(), 200);
+    await setPrivate(user.userId, true);
+    try {
+      assert.equal(await live(), 404);
+      assert.equal(await live(own), 200);
+    } finally {
+      await setPrivate(user.userId, false);
+    }
   });
 
   it("serves a fresh PNG in both looks", async () => {

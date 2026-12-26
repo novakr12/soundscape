@@ -66,6 +66,10 @@ function fakeNavidrome() {
       response.setHeader("content-length", audio.length);
       return response.end(audio);
     }
+    if (method === "getCoverArt") {
+      response.setHeader("content-type", "image/png");
+      return response.end(audio);
+    }
     response.statusCode = 404;
     response.end();
   });
@@ -150,6 +154,16 @@ describe("parties", () => {
     assert.equal((await call(`/api/full-song/${notPlayed}`, guestToken)).status, 404);
   });
 
+  it("shows the host's cover only to people in the party, and only of songs it played", async () => {
+    const cover = (value: string, coverArt: string) => call(`/api/party/${partyId}/cover/${coverArt}`, value);
+    const shown = await cover(guestToken, "al-1");
+    assert.equal(shown.status, 200);
+    assert.equal(Buffer.from(await shown.arrayBuffer()).length, audio.length);
+    assert.equal((await cover(strangerToken, "al-1")).status, 404);
+    assert.equal((await cover(guestToken, "al-3")).status, 404);
+    assert.equal((await fetch(`${BASE_URL}/api/party/${partyId}/cover/al-1`)).status, 401);
+  });
+
   it("follows the host's pause, seek and next song", async () => {
     await report(hostToken, hostDevice, { track: first, playing: false, time: 20, duration: 200 });
     assert.deepEqual(await taken(guestToken, guestDevice), [{ do: "pause" }]);
@@ -198,6 +212,18 @@ describe("parties", () => {
     ]);
     const shared = encodeURIComponent(`party~${partyId}~song-3`);
     assert.equal((await call(`/api/full-song/${shared}`, guestToken)).status, 200);
+  });
+
+  it("stops a guest who adds song after song", async () => {
+    await sql`
+      INSERT INTO party_adds (party_id, track_id, user_id)
+      SELECT ${partyId}, 'flood-' || n, ${guest.userId} FROM generate_series(1, 30) AS n`;
+    const pick = { trackId: "one-more", title: "One More", artist: "Picked Band" };
+    const refused = await call(`/api/party/${partyId}/add`, guestToken, { track: pick });
+    assert.equal(refused.status, 409);
+    assert.match((await refused.json()).error, /a lot of songs/);
+    assert.deepEqual(await taken(hostToken, hostDevice), []);
+    await sql`DELETE FROM party_adds WHERE party_id = ${partyId} AND track_id LIKE 'flood-%'`;
   });
 
   it("invites only friends and shows the party to visitors", async () => {

@@ -136,6 +136,24 @@ describe("devices", () => {
     );
   });
 
+  it("drops a command that waited too long and keeps the rest in order", async () => {
+    for (const command of [{ do: "play" }, { do: "next" }, { do: "pause" }]) {
+      assert.equal((await call("/api/devices/command", token, { to: laptop, command })).status, 200);
+    }
+    await sql`
+      UPDATE player_commands SET created_at = now() - interval '1 minute'
+      WHERE user_id = ${user.userId} AND command->>'do' = 'play'`;
+    const taken = await (await call("/api/devices/take", token, { id: laptop })).json();
+    assert.deepEqual(taken.commands, [{ do: "next" }, { do: "pause" }]);
+  });
+
+  it("keeps a device with an odd song name in the list", async () => {
+    const odd = { ...song, title: "Tag\0Tag", artist: `${"a".repeat(299)}🎵` };
+    assert.equal((await report(laptop, { track: odd, playing: true })).status, 200);
+    const answer = await (await call("/api/devices", token)).json();
+    assert.equal(answer.devices[0].state.track.title, "Tag Tag");
+  });
+
   it("hands a queue over and forgets a device that leaves", async () => {
     const handed = await call("/api/devices/command", token, {
       to: laptop,

@@ -236,6 +236,21 @@ describe("device commands", () => {
     assert.equal(readDeviceCommand({ do: "take", tracks: [song], position: 1 }), null);
     assert.equal(readDeviceCommand({ do: "take", tracks: [], position: 0 }), null);
   });
+
+  it("starts the chosen song when an earlier one can't be read", () => {
+    const tracks = [{ ...song, trackId: "a" }, { trackId: "b" }, { ...song, trackId: "c" }, { ...song, trackId: "d" }];
+    const chosen = (position: number) => {
+      const command = readDeviceCommand({ do: "take", tracks, position });
+      return command?.do === "take" ? command.tracks[command.position].trackId : null;
+    };
+    assert.deepEqual([0, 2, 3, 4].map(chosen), ["a", "c", "d", null]);
+  });
+
+  it("makes names the database can store", () => {
+    const state = readDeviceState({ track: { ...song, title: "One\0Two", artist: `${"a".repeat(299)}🎵` } });
+    assert.equal(state.track?.title, "One Two");
+    assert.equal(state.track?.artist, "a".repeat(299));
+  });
 });
 
 describe("device helpers", () => {
