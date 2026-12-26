@@ -22,18 +22,18 @@ import {
   unshuffle,
 } from "@/lib/play-queue";
 import { handed, type PlayerTrack } from "@/lib/player-tracks";
-import type { RadioSeed } from "@/lib/radio";
 import { type PartyControls, useParty } from "./listening-party";
 import { PlayerBar } from "./player-bar";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
 import { PlayerOverlays } from "./player-overlays";
 import { announceNowPlaying, countPlay } from "./player-requests";
 import type { Sleep } from "./sleep-timer";
-import { type AudioDeckCallbacks, useAudioDeck } from "./use-audio-deck";
+import { useAudioDeck } from "./use-audio-deck";
 import { useMediaSession } from "./use-media-session";
 import { usePlayMode } from "./use-play-mode";
 import { usePlayQueue } from "./use-play-queue";
 import { usePlayerBridge } from "./use-player-bridge";
+import { type Actions, usePlayerController } from "./use-player-controller";
 import { useDynamicAccent, usePlayerOptions } from "./use-player-options";
 import { usePlayerPanels } from "./use-player-panels";
 import { usePlayerRemote } from "./use-player-remote";
@@ -44,33 +44,18 @@ import { useVolumeControl } from "./volume-control";
 
 export type { PlayerTrack };
 
-type PlayerContextValue = {
+type PlayerContextValue = Actions & {
   current: PlayerTrack | null;
   queue: PlayerTrack[];
   position: number;
-  play: (track: PlayerTrack) => void;
-  playAll: (tracks: PlayerTrack[], start?: number) => void;
-  playFrom: (tracks: PlayerTrack[], chosen: number) => void;
-  claimPlay: () => () => boolean;
-  next: () => void;
-  previous: () => void;
   shuffle: boolean;
   repeat: Repeat;
-  toggleShuffle: () => void;
-  cycleRepeat: () => void;
-  playNext: (track: PlayerTrack | PlayerTrack[]) => void;
-  addToQueue: (track: PlayerTrack | PlayerTrack[]) => void;
-  remove: (position: number) => void;
-  jumpTo: (position: number) => void;
-  startRadio: (seed: RadioSeed) => Promise<string | null>;
   radio: boolean;
   party: PartyControls;
 };
 
 const RESTART_AFTER_SECONDS = 3;
 const ANNOUNCE_AGAIN_AFTER_MS = 60_000;
-
-type Actions = Omit<PlayerContextValue, "current" | "queue" | "position" | "shuffle" | "repeat" | "radio" | "party">;
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 const PlayerActionsContext = createContext<Actions | null>(null);
@@ -112,40 +97,23 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   const [sleep, setSleep] = useState<Sleep>(null);
   const sleepRef = useRef<Sleep>(null);
   const level = levelAt(queue, position, options.levelling);
-  const stopRadioRef = useRef<() => void>(() => {});
-  const skip = useRef({
-    play: () => {},
-    pause: () => {},
-    toggle: () => {},
-    next: () => {},
-    previous: () => {},
-    ended: () => {},
-    restore: () => {},
-    listened: () => {},
-    failed: () => {},
-    prepare: () => {},
-    finish: (_id: number) => {},
-    announce: () => {},
-    refill: (_seed: RadioSeed) => {},
-    sleep: () => {},
-  });
+  const {
+    skip,
+    deckCallbacks,
+    steady,
+    stopRadioRef,
+    syncVolumeRef,
+    bindActions,
+    bindSkip,
+    bindDeckCallbacks,
+    triggerSleep,
+    triggerRestore,
+  } = usePlayerController();
   const playing = useRef(0);
   const autoplay = useRef(false);
   const plays = useRef(0);
   const listen = useRef({ full: false, heard: 0, last: null as number | null, counted: false });
   const blocked = useRef(false);
-  const syncVolumeRef = useRef<() => void>(() => {});
-  const deckCallbacks = useRef<AudioDeckCallbacks>({
-    onListened: () => {},
-    onSeeking: () => {},
-    onPlay: () => {},
-    onEnded: () => {},
-    onFailed: () => {},
-    onNext: () => {},
-    onFinishEarly: () => {},
-    onClearSleep: () => {},
-    onHandOver: () => {},
-  });
 
   const {
     audioRef,
@@ -224,26 +192,6 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     stopFollowing,
     noteBlocked,
   });
-
-  const actions = useRef<Actions>(null as unknown as Actions);
-  const steady = useMemo<Actions>(
-    () => ({
-      play: (track) => actions.current.play(track),
-      playAll: (list, first) => actions.current.playAll(list, first),
-      playFrom: (list, chosen) => actions.current.playFrom(list, chosen),
-      claimPlay: () => actions.current.claimPlay(),
-      next: () => actions.current.next(),
-      previous: () => actions.current.previous(),
-      toggleShuffle: () => actions.current.toggleShuffle(),
-      cycleRepeat: () => actions.current.cycleRepeat(),
-      playNext: (track) => actions.current.playNext(track),
-      addToQueue: (track) => actions.current.addToQueue(track),
-      remove: (at) => actions.current.remove(at),
-      jumpTo: (at) => actions.current.jumpTo(at),
-      startRadio: (seed) => actions.current.startRadio(seed),
-    }),
-    [],
-  );
 
   const sleepKey = sleep?.kind === "time" ? `time:${sleep.until}` : (sleep?.kind ?? "off");
   const queueShape = `${tracks.length}|${order.join(",")}|${position}|${shuffle}|${repeat}|${sleepKey}`;
@@ -442,13 +390,13 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
 
   useEffect(() => {
     if (sleep?.kind !== "time") return;
-    const timer = setTimeout(() => skip.current.sleep(), Math.max(0, sleep.until - Date.now()));
+    const timer = setTimeout(triggerSleep, Math.max(0, sleep.until - Date.now()));
     return () => clearTimeout(timer);
-  }, [sleep]);
+  }, [sleep, triggerSleep]);
 
   useEffect(() => {
-    skip.current.restore();
-  }, []);
+    triggerRestore();
+  }, [triggerRestore]);
 
   function announce() {
     const audio = audioRef.current;
@@ -681,7 +629,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     if (!onlyHost()) move(from, to);
   };
 
-  deckCallbacks.current = {
+  bindDeckCallbacks({
     onListened: listened,
     onSeeking: () => {
       listen.current.last = null;
@@ -707,9 +655,9 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       learn(track, id);
     },
     onFadeChange: () => syncVolumeRef.current(),
-  };
+  });
 
-  skip.current = {
+  bindSkip({
     play: resume,
     pause,
     toggle,
@@ -727,7 +675,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       if (lost.current) pause();
       fallAsleep();
     },
-  };
+  });
   keyHandlers.current = {
     toggle,
     next: nextGuarded,
@@ -741,7 +689,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     stepVolume: (delta) => window.dispatchEvent(new CustomEvent("soundscape-step-volume", { detail: delta })),
     openHelp: () => setShowShortcuts(true),
   };
-  actions.current = {
+  bindActions({
     play: (track) => {
       leavePartyFirst();
       play(track);
@@ -767,7 +715,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       leavePartyFirst();
       return startRadio(seed);
     },
-  };
+  });
 
   const radioOn = radio !== null;
   const shownShuffle = followed?.state.shuffle ?? shuffle;
