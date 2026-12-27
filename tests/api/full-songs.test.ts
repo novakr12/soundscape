@@ -86,7 +86,7 @@ function fakeNavidrome() {
         return response.end(JSON.stringify({ "subsonic-response": { status: "failed", error: { code: 70 } } }));
       }
       const bitRate = params.get("id") === "small-song" ? 192 : 320;
-      return response.end(subsonic({ song: { id: params.get("id"), bitRate } }));
+      return response.end(subsonic({ song: { id: params.get("id"), bitRate, suffix: "flac" } }));
     }
     if (method === "stream" && params.get("format") === "opus") {
       converted.push(`${params.get("id")} ${params.get("maxBitRate")}`);
@@ -220,6 +220,7 @@ describe("Full songs from Navidrome", () => {
     assert.equal(first.status, 206);
     assert.equal(first.headers.get("content-type"), "audio/ogg");
     assert.equal(first.headers.get("accept-ranges"), "bytes");
+    assert.equal(first.headers.get("x-soundscape-transcoding"), "FLAC 320 to Opus 160 kbps");
     assert.deepEqual(Buffer.from(await first.arrayBuffer()), opus);
     assert.deepEqual(converted, ["song-1 160", "song-1 160"]);
 
@@ -227,6 +228,7 @@ describe("Full songs from Navidrome", () => {
     const live = await streamSong(navidrome, "song-1", "bytes=0-", undefined, 160, true);
     assert.equal(live.status, 200);
     assert.equal(live.headers.get("accept-ranges"), "none");
+    assert.equal(live.headers.get("x-soundscape-transcoding"), "FLAC 320 to Opus 160 kbps");
     assert.deepEqual(Buffer.from(await live.arrayBuffer()), opus);
     assert.deepEqual(converted, ["song-1 160"]);
     converted.push("song-1 160");
@@ -236,6 +238,7 @@ describe("Full songs from Navidrome", () => {
 
     const small = await streamSong(navidrome, "small-song", null, undefined, 160);
     assert.equal(small.headers.get("content-type"), "audio/mpeg");
+    assert.equal(small.headers.get("x-soundscape-transcoding"), null);
     assert.deepEqual(Buffer.from(await small.arrayBuffer()), audio);
     assert.equal(converted.length, 3);
 

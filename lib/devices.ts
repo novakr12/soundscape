@@ -35,6 +35,7 @@ export type DeviceState = {
   repeat: RepeatMode | null;
   sleep: DeviceSleep;
   upNext: UpNext[];
+  transcoding: string | null;
 };
 
 export const MOST_UP_NEXT = 10;
@@ -172,6 +173,7 @@ export function readDeviceState(value: unknown): DeviceState {
     repeat: readRepeat(raw.repeat),
     sleep: readSleep(raw.sleep),
     upNext: readUpNext(raw.upNext),
+    transcoding: track && text(raw.transcoding, 80),
   };
 }
 

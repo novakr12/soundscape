@@ -94,6 +94,7 @@ describe("devices", () => {
       repeat: null,
       sleep: null,
       upNext: [],
+      transcoding: null,
     });
     const theirs = await (await call("/api/devices", otherToken)).json();
     assert.deepEqual(theirs.devices, []);

@@ -31,6 +31,7 @@ type NowPlayingTheaterProps = {
   open?: boolean;
   track: PlayerTrack;
   contextLabel?: string;
+  transcoding?: string | null;
   playing?: boolean;
   time: () => number;
   audio?: RefObject<HTMLAudioElement | null>;
@@ -50,6 +51,7 @@ export default function NowPlayingTheater({
   open = true,
   track,
   contextLabel,
+  transcoding,
   playing,
   time,
   audio,
@@ -291,6 +293,7 @@ export default function NowPlayingTheater({
                 >
                   <TrackByline track={track} />
                 </MarqueeText>
+                {transcoding && <p className="theater-transcoding muted">Transcoding {transcoding}</p>}
               </div>
               <PlayerLove artist={track.artist} title={track.title} enabled={canLove} active={open} />
             </div>

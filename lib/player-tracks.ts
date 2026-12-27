@@ -83,6 +83,7 @@ export function idleState(): DeviceState {
     repeat: null,
     sleep: null,
     upNext: [],
+    transcoding: null,
   };
 }
 

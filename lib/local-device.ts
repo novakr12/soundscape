@@ -79,6 +79,7 @@ export function localDeviceState(local: LocalPlayback): DeviceState {
       .map((index) => local.tracks[index])
       .filter(Boolean)
       .map((next) => ({ trackId: next.trackId, title: next.title, artist: next.artist })),
+    transcoding: null,
   };
 }
 

@@ -380,9 +380,12 @@ async function openOpus(
   range: string | null,
   signal?: AbortSignal,
   live = false,
-): Promise<Response | null> {
-  const { song } = await call<{ song?: { bitRate?: number } }>(server, "getSong", [["id", songId]]);
-  if (!((song?.bitRate ?? 0) >= bitRate * WORTH_CONVERTING)) return null;
+): Promise<{ response: Response; transcoding: string } | null> {
+  const { song } = await call<{ song?: { bitRate?: number; suffix?: unknown } }>(server, "getSong", [["id", songId]]);
+  if (!song || !((song.bitRate ?? 0) >= bitRate * WORTH_CONVERTING)) return null;
+  const format =
+    typeof song.suffix === "string" && /^\w{1,8}$/.test(song.suffix) ? song.suffix.toUpperCase() : "original";
+  const transcoding = `${format} ${song.bitRate} to Opus ${bitRate} kbps`;
   const params: [string, string][] = [
     ["format", "opus"],
     ["maxBitRate", String(bitRate)],
@@ -391,15 +394,15 @@ async function openOpus(
   const isOpus = (response: Response) =>
     response.status === 416 || (response.ok && /ogg|opus/.test(response.headers.get("content-type") ?? ""));
   const first = await openSong(server, songId, params, range, signal);
-  if (isOpus(first) && isReady(first)) return first;
+  if (isOpus(first) && isReady(first)) return { response: first, transcoding };
   if (!isOpus(first)) {
     await first.body?.cancel();
     return null;
   }
-  if (live && (!range || range === "bytes=0-")) return first;
+  if (live && (!range || range === "bytes=0-")) return { response: first, transcoding };
   await first.body?.pipeTo(new WritableStream(), { signal: AbortSignal.timeout(CONVERT_WITHIN_MS) });
   const converted = await openSong(server, songId, params, range, signal);
-  if (isOpus(converted) && isReady(converted)) return converted;
+  if (isOpus(converted) && isReady(converted)) return { response: converted, transcoding };
   await converted.body?.cancel();
   throw new NavidromeRefused("Navidrome couldn't convert that song.");
 }
@@ -415,10 +418,11 @@ export async function streamSong(
   if (!isSongId(songId)) return Response.json({ error: "Unknown song." }, { status: 404 });
   if (signal?.aborted) return new Response(null, { status: 499 });
   let upstream: Response;
+  let transcoding: string | undefined;
   try {
-    upstream =
-      (bitRate && (await openOpus(server, songId, bitRate, range, signal, live))) ||
-      (await openSong(server, songId, [["format", "raw"]], range, signal));
+    const opus = bitRate ? await openOpus(server, songId, bitRate, range, signal, live) : null;
+    transcoding = opus?.transcoding;
+    upstream = opus?.response ?? (await openSong(server, songId, [["format", "raw"]], range, signal));
   } catch (error) {
     if (error instanceof NavidromeRefused) return Response.json({ error: error.message }, { status: 404 });
     return Response.json({ error: "Navidrome is unreachable." }, { status: 502 });
@@ -436,6 +440,7 @@ export async function streamSong(
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (transcoding) headers.set("x-soundscape-transcoding", transcoding);
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 

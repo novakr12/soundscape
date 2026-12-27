@@ -435,6 +435,7 @@ export default function RemoteBar({
           open={showTheater}
           track={theaterTrack}
           contextLabel={here ? undefined : `Playing on ${device.name}`}
+          transcoding={state.transcoding}
           playing={showTheater && shown.playing && !shown.loading}
           time={liveTime}
           onSeek={(seconds) => {

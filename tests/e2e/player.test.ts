@@ -1292,6 +1292,7 @@ describe("player", () => {
               volume: 0.8,
               track: { trackId: "player-test-band-second-wind", title: "Second Wind", artist: "Player Test Band" },
               upNext: [],
+              transcoding: "FLAC 1024 to Opus 160 kbps",
             },
           }),
         );
@@ -1300,6 +1301,10 @@ describe("player", () => {
       await bar.getByText("Second Wind").waitFor();
       assert.equal(await bar.getByText("Playing on").count(), 0);
       assert.equal(await bar.getByRole("button", { name: "Play here" }).count(), 0);
+      await bar.getByRole("button", { name: "Now playing view" }).click();
+      const theater = phone.getByRole("dialog", { name: "Now playing" });
+      await theater.getByText("Transcoding FLAC 1024 to Opus 160 kbps").waitFor();
+      await theater.getByRole("button", { name: "Close now playing view" }).click();
       await bar.getByRole("button", { name: "Pause on Soundscape on Native Phone" }).click();
       await phone.waitForFunction(() =>
         (window as unknown as { soundscapeSent: string[] }).soundscapeSent.some((each) => each.includes('"pause"')),

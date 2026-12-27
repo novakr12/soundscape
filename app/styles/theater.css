@@ -191,6 +191,11 @@ body.theater-open {
   white-space: nowrap;
 }
 
+.theater-transcoding {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
 .theater-viz-wrap {
   width: 100%;
   display: flex;

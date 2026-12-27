@@ -46,6 +46,7 @@ describe("device reports", () => {
         repeat: null,
         sleep: null,
         upNext: [],
+        transcoding: null,
       },
     });
   });
@@ -78,6 +79,14 @@ describe("device reports", () => {
     assert.equal(odd.track?.albumHref, null);
     assert.equal(odd.shuffle, null);
     assert.equal(odd.repeat, null);
+  });
+
+  it("reads what is transcoded only while there is a song", () => {
+    const transcoding = "FLAC 1024 to Opus 160 kbps";
+    assert.equal(readDeviceState({ track: song, transcoding }).transcoding, transcoding);
+    assert.equal(readDeviceState({ track: song }).transcoding, null);
+    assert.equal(readDeviceState({ track: song, transcoding: 160 }).transcoding, null);
+    assert.equal(readDeviceState({ track: null, transcoding }).transcoding, null);
   });
 
   it("reads sleep timer state and drops invalid sleep values", () => {
