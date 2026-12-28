@@ -8,18 +8,25 @@ import {
   type DuplicatesResult,
   findDuplicateSongsAction,
   findDuplicates,
+  findUnmatchedNavidromeAction,
   mergeDuplicateSongsAction,
   type NavidromeCoversResult,
+  type RetryUnmatchedNavidromeResult,
   refreshNavidromeCoversAction,
   removeDuplicates,
+  retryUnmatchedNavidromeAction,
+  type UnmatchedNavidromeResult,
 } from "./actions";
 
 const SONG_PREVIEW_LIMIT = 20;
+const UNMATCHED_PREVIEW_LIMIT = 20;
 
 export default function Maintenance() {
   const [duplicates, setDuplicates] = useState<DuplicatesResult | null>(null);
   const [duplicateSongs, setDuplicateSongs] = useState<DuplicateSongsResult | null>(null);
   const [navidromeCovers, setNavidromeCovers] = useState<NavidromeCoversResult | null>(null);
+  const [unmatchedNavidrome, setUnmatchedNavidrome] = useState<UnmatchedNavidromeResult | null>(null);
+  const [navidromeRetry, setNavidromeRetry] = useState<RetryUnmatchedNavidromeResult | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [confirm, dialog] = useConfirm();
@@ -34,6 +41,7 @@ export default function Maintenance() {
 
   const totalDuplicates = duplicates?.users?.reduce((sum, user) => sum + user.duplicates, 0) ?? 0;
   const totalSongDuplicates = duplicateSongs?.duplicates?.length ?? 0;
+  const unmatchedPreview = (unmatchedNavidrome?.items ?? []).slice(0, UNMATCHED_PREVIEW_LIMIT);
 
   return (
     <>
@@ -147,6 +155,58 @@ export default function Maintenance() {
             {navidromeCovers.updated === 0
               ? "No covers needed updating."
               : `Updated ${plural(navidromeCovers.updated, "cover")} from Navidrome.`}
+          </p>
+        )}
+      </div>
+      <div className="stack">
+        <h3>Unmatched Navidrome items</h3>
+        <p className="muted">
+          Songs already checked against Navidrome that still have no album art from it, most played first. Clearing them
+          makes the next pass ask Navidrome again.
+        </p>
+        <button
+          type="button"
+          disabled={running !== null}
+          onClick={() => run("find-unmatched", findUnmatchedNavidromeAction, setUnmatchedNavidrome)}
+        >
+          {running === "find-unmatched" ? "Looking…" : "Find unmatched"}
+        </button>
+        {unmatchedNavidrome?.error && <p className="error">{unmatchedNavidrome.error}</p>}
+        {unmatchedNavidrome?.total !== undefined &&
+          (unmatchedNavidrome.total === 0 ? (
+            <p>No unmatched Navidrome items.</p>
+          ) : (
+            <>
+              <p>{plural(unmatchedNavidrome.total, "unmatched item")}.</p>
+              <ul>
+                {unmatchedPreview.map((item) => (
+                  <li key={item.id}>
+                    {item.title} · {item.artist}
+                  </li>
+                ))}
+                {unmatchedNavidrome.total > unmatchedPreview.length && (
+                  <li className="muted">…and {unmatchedNavidrome.total - unmatchedPreview.length} more</li>
+                )}
+              </ul>
+            </>
+          ))}
+        <button
+          type="button"
+          className="danger-button"
+          disabled={running !== null}
+          onClick={() =>
+            run("retry-unmatched", retryUnmatchedNavidromeAction, (result) => {
+              setNavidromeRetry(result);
+              if (!result.error) setUnmatchedNavidrome(null);
+            })
+          }
+        >
+          {running === "retry-unmatched" ? "Retrying…" : "Clear & retry matching"}
+        </button>
+        {navidromeRetry?.error && <p className="error">{navidromeRetry.error}</p>}
+        {navidromeRetry?.cleared !== undefined && navidromeRetry.updated !== undefined && (
+          <p>
+            Cleared {plural(navidromeRetry.cleared, "checked item")}, updated {plural(navidromeRetry.updated, "cover")}.
           </p>
         )}
       </div>

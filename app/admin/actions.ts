@@ -81,6 +81,68 @@ export async function refreshNavidromeCoversAction(): Promise<NavidromeCoversRes
   return { updated };
 }
 
+export type UnmatchedNavidromeItem = { id: string; title: string; artist: string };
+
+export type UnmatchedNavidromeResult = {
+  error?: string;
+  total?: number;
+  items?: UnmatchedNavidromeItem[];
+};
+
+export type RetryUnmatchedNavidromeResult = {
+  error?: string;
+  cleared?: number;
+  updated?: number;
+};
+
+const UNMATCHED_NAVIDROME_LIMIT = 40;
+
+/** Tracks Navidrome has already been asked about, but that still show no Navidrome cover. */
+async function unmatchedNavidromeTotal() {
+  const [{ total }] = await sql`
+    SELECT count(*) AS total FROM tracks t
+    WHERE t.navidrome_checked_at IS NOT NULL AND t.navidrome_cover IS NULL
+      AND (t.cover IS NULL OR t.cover NOT LIKE '/api/cover/%')`;
+  return Number(total);
+}
+
+export async function findUnmatchedNavidromeAction(): Promise<UnmatchedNavidromeResult> {
+  if (!(await allowed())) return { error: "Only admins can do this." };
+  const total = await unmatchedNavidromeTotal();
+  const rows = await sql`
+    SELECT t.id, t.title, a.name AS artist
+    FROM tracks t
+    JOIN artists a ON a.id = t.artist_id
+    LEFT JOIN user_track_plays p ON p.track_id = t.id
+    WHERE t.navidrome_checked_at IS NOT NULL AND t.navidrome_cover IS NULL
+      AND (t.cover IS NULL OR t.cover NOT LIKE '/api/cover/%')
+    GROUP BY t.id, t.title, a.name
+    ORDER BY coalesce(sum(p.plays), 0) DESC, a.name, t.title, t.id
+    LIMIT ${UNMATCHED_NAVIDROME_LIMIT}`;
+  const items: UnmatchedNavidromeItem[] = rows.map((row) => ({
+    id: row.id as string,
+    title: row.title as string,
+    artist: row.artist as string,
+  }));
+  return { total, items };
+}
+
+export async function retryUnmatchedNavidromeAction(): Promise<RetryUnmatchedNavidromeResult> {
+  if (!(await allowed())) return { error: "Only admins can do this." };
+  const cleared = await sql`
+    UPDATE tracks SET navidrome_checked_at = NULL
+    WHERE navidrome_checked_at IS NOT NULL AND navidrome_cover IS NULL
+      AND (cover IS NULL OR cover NOT LIKE '/api/cover/%')
+    RETURNING id`;
+  const users = await sql`SELECT user_id FROM navidrome_settings ORDER BY user_id`;
+  let updated = 0;
+  for (const row of users) {
+    updated += await fillCoversFromNavidrome(row.user_id as string, 5000, Date.now(), { replaceExternal: true });
+  }
+  revalidatePath("/", "layout");
+  return { cleared: cleared.length, updated };
+}
+
 export type LibraryEditResult = { error?: string; path?: string };
 
 async function libraryEdit(work: () => Promise<string>, path: (id: string) => string): Promise<LibraryEditResult> {
