@@ -11,6 +11,8 @@ const TRAILING_BRACKETS = /\s*[([]([^()[\]]*)[)\]]\s*$/;
 const TRAILING_DASH = /\s+-\s+([^-]+)$/;
 const BRACKETED_CREDIT = /\s*[([](?:feat\.?|ft\.?|featuring|with|prod\.|produced by)\s[^)\]]*[)\]]/gi;
 const BARE_CREDIT = /[\s,;:-]+(?:feat\.?|ft\.?|featuring|prod\.)\s.*$/i;
+const DISTINCT_VERSION =
+  /\b(?:remix|mix|live|acoustic|instrumental|demo|dub|vip|bootleg|cover|karaoke|a\s*cappella|acapella|reprise|interlude|intro|outro|skit|extended|club|stripped|unplugged|slowed|sped\s*up|nightcore|version|edit|pt\.?|part|remaster(?:ed)?|re-?record(?:ed)?|session|bonus|deluxe|radio|alt(?:ernate)?|piano|orchestral|symphonic|chopped|screwed)\b/i;
 
 export function fold(text: string) {
   return text
@@ -31,13 +33,45 @@ function idPart(text: string) {
   return slug(text) || text.trim().toLowerCase();
 }
 
+function trailingParenthetical(text: string): { prefix: string; inner: string } | null {
+  const trimmed = text.trimEnd();
+  const closing = trimmed[trimmed.length - 1];
+  if (closing !== ")" && closing !== "]") return null;
+  const opening = closing === ")" ? "(" : "[";
+  let depth = 0;
+  let openIdx = -1;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const char = trimmed[i];
+    if (char === closing) depth++;
+    else if (char === opening) {
+      depth--;
+      if (depth === 0) {
+        openIdx = i;
+        break;
+      }
+    }
+  }
+  if (openIdx <= 0 || !/\s/.test(trimmed[openIdx - 1])) return null;
+  const prefix = trimmed.slice(0, openIdx).trim();
+  const inner = trimmed.slice(openIdx + 1, trimmed.length - 1).trim();
+  return prefix && inner ? { prefix, inner } : null;
+}
+
 function withoutTrailingLabels(title: string) {
   let current = title;
   for (;;) {
     const match = current.match(TRAILING_BRACKETS) ?? current.match(TRAILING_DASH);
     const label = match?.[1].trim() ?? "";
-    if (!match || !(SAME_RECORDING.test(label) || CREDIT.test(label))) return current;
-    current = current.slice(0, match.index);
+    if (match && (SAME_RECORDING.test(label) || CREDIT.test(label))) {
+      current = current.slice(0, match.index);
+      continue;
+    }
+    const paren = trailingParenthetical(current);
+    if (paren && slug(paren.prefix) && slug(paren.inner) === slug(paren.prefix)) {
+      current = paren.prefix;
+      continue;
+    }
+    return current;
   }
 }
 
@@ -46,6 +80,15 @@ export function songTitle(title: string) {
   const withoutCredits = withoutTrailingLabels(trimmed).replace(BRACKETED_CREDIT, "").replace(BARE_CREDIT, "");
   const clean = withoutTrailingLabels(withoutCredits);
   return clean.trim() || trimmed;
+}
+
+export function baseTitleWithoutSubtitle(title: string): string | null {
+  const clean = songTitle(title);
+  const paren = trailingParenthetical(clean);
+  if (!paren) return null;
+  if (DISTINCT_VERSION.test(paren.inner)) return null;
+  const base = songTitle(paren.prefix);
+  return base && slug(base) ? base : null;
 }
 
 export function songArtist(artist: string) {

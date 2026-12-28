@@ -1,5 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
-import { artistIdFor, artistParts, fold, isSongId, mainArtist, slug, songTitle } from "./catalog";
+import {
+  artistIdFor,
+  artistParts,
+  baseTitleWithoutSubtitle,
+  fold,
+  isSongId,
+  mainArtist,
+  slug,
+  songTitle,
+} from "./catalog";
 import { limitedAudioStream, readResponseBytes, request } from "./http";
 import { isPictureType, isPlayableType, withMediaSafety } from "./media-safety";
 import { sql } from "./postgres";
@@ -149,6 +158,25 @@ function isCollaboratorMatch(song: LibrarySong, candidate: SubsonicSong) {
   return [...allArtistIds(candidate.artist)].some((id) => wanted.has(id));
 }
 
+function sameTitleWithoutSubtitle(song: LibrarySong, candidate: SubsonicSong) {
+  if (!candidate.title || !candidate.artist) return false;
+  const wanted = slug(songTitle(song.title));
+  const base = baseTitleWithoutSubtitle(candidate.title);
+  return Boolean(base && wanted && slug(base) === wanted);
+}
+
+function isSubtitlePrimaryMatch(song: LibrarySong, candidate: SubsonicSong) {
+  if (!sameTitleWithoutSubtitle(song, candidate) || !candidate.artist) return false;
+  const wanted = primaryArtistIds(song.artist);
+  return [...primaryArtistIds(candidate.artist)].some((id) => wanted.has(id));
+}
+
+function isSubtitleCollaboratorMatch(song: LibrarySong, candidate: SubsonicSong) {
+  if (!sameTitleWithoutSubtitle(song, candidate) || !candidate.artist) return false;
+  const wanted = allArtistIds(song.artist);
+  return [...allArtistIds(candidate.artist)].some((id) => wanted.has(id));
+}
+
 export type LibrarySearch = { match: SubsonicSong | null; queries: string[]; seen: SubsonicSong[] };
 
 async function searchLibrary(server: Navidrome, song: LibrarySong): Promise<LibrarySearch> {
@@ -163,6 +191,8 @@ async function searchLibrary(server: Navidrome, song: LibrarySong): Promise<Libr
     attempts.push(`${foldedPrimary} ${foldedTitle}`, foldedTitle);
   }
   let fallbackMatch: SubsonicSong | null = null;
+  let subtitlePrimary: SubsonicSong | null = null;
+  let subtitleCollab: SubsonicSong | null = null;
   for (const query of new Set(attempts)) {
     queries.push(query);
     const result = await call<{ searchResult3?: { song?: SubsonicSong[] } }>(server, "search3", [
@@ -176,8 +206,10 @@ async function searchLibrary(server: Navidrome, song: LibrarySong): Promise<Libr
     const match = songs.find((candidate) => isPrimaryMatch(song, candidate));
     if (match) return { match, queries, seen: [...seen.values()] };
     fallbackMatch ??= songs.find((candidate) => isCollaboratorMatch(song, candidate)) ?? null;
+    subtitlePrimary ??= songs.find((candidate) => isSubtitlePrimaryMatch(song, candidate)) ?? null;
+    subtitleCollab ??= songs.find((candidate) => isSubtitleCollaboratorMatch(song, candidate)) ?? null;
   }
-  return { match: fallbackMatch, queries, seen: [...seen.values()] };
+  return { match: fallbackMatch ?? subtitlePrimary ?? subtitleCollab, queries, seen: [...seen.values()] };
 }
 
 export async function findLibrarySong(server: Navidrome, song: LibrarySong): Promise<SubsonicSong | null> {
@@ -273,13 +305,20 @@ async function findAlbumSong(
     (candidates.length === 1 ? candidates[0] : undefined);
   if (!match) return null;
   const result = await call<{ album?: { song?: SubsonicSong[] } }>(server, "getAlbum", [["id", match.id]]);
-  const found = (result.album?.song ?? []).find(
-    (song) =>
-      typeof song.id === "string" &&
-      isSongId(song.id) &&
-      typeof song.title === "string" &&
-      slug(songTitle(song.title)) === wantedTitle,
-  );
+  const albumSongs = result.album?.song ?? [];
+  const found =
+    albumSongs.find(
+      (song) =>
+        typeof song.id === "string" &&
+        isSongId(song.id) &&
+        typeof song.title === "string" &&
+        slug(songTitle(song.title)) === wantedTitle,
+    ) ??
+    albumSongs.find((song) => {
+      if (typeof song.id !== "string" || !isSongId(song.id) || typeof song.title !== "string") return false;
+      const base = baseTitleWithoutSubtitle(song.title);
+      return Boolean(base && slug(base) === wantedTitle);
+    });
   return found ? { ...found, album: found.album ?? match.name, albumId: found.albumId ?? match.id } : null;
 }
 

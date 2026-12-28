@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
-import { savePlaylist } from "../lib/navidrome";
+import { matchAlbumSongs } from "../lib/music";
+import { findLibrarySong, savePlaylist } from "../lib/navidrome";
 import {
   byDiscAndTrack,
   dedupeAlbumCards,
@@ -271,5 +272,76 @@ describe("searchLibraryFinder", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe("Navidrome appended subtitles", () => {
+  it("finds library songs whose titles carry Navidrome AppendSubtitle labels", async () => {
+    const catalog = [
+      { id: "s1", title: "Kumomi (Kumomi)", artist: "Nujabes" },
+      { id: "s2", title: "Lady Brown (Lady Brown)", artist: "Nujabes feat. Cise Star" },
+      {
+        id: "s3",
+        title: "Blessing It (remix) (Blessing It {remix})",
+        artist: "Nujabes feat. Substantial & Pase Rock",
+      },
+      { id: "s4", title: "Dip (www.AudioCastle.net)", artist: "Danny Brown" },
+      { id: "s5", title: "Creep (Acoustic)", artist: "Radiohead" },
+    ];
+    const server = createServer((_req, res) => {
+      res.end(JSON.stringify({ "subsonic-response": { status: "ok", searchResult3: { song: catalog } } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const target = {
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        username: "dj",
+        password: "secret",
+      };
+      const found = async (artist: string, title: string) => {
+        const song = await findLibrarySong(target, { trackId: `${artist}-${title}`, artist, title });
+        return song?.id ?? null;
+      };
+      assert.equal(await found("Nujabes", "Kumomi"), "s1");
+      assert.equal(await found("Nujabes", "Lady Brown"), "s2");
+      assert.equal(await found("Nujabes", "Blessing It -remix"), "s3");
+      assert.equal(await found("Danny Brown", "Dip"), "s4");
+      assert.equal(await found("Radiohead", "Creep"), null);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("matches album tracklists against appended subtitles without confusing distinct versions", () => {
+    const songs = [
+      { id: "s1", title: "Kumomi (Kumomi)", artist: "Nujabes" },
+      {
+        id: "s2",
+        title: "Blessing It (remix) (Blessing It {remix})",
+        artist: "Nujabes feat. Substantial & Pase Rock",
+      },
+      { id: "s3", title: "Latitude (remix) (Latitude (remix))", artist: "Nujabes feat. Five Deez" },
+      { id: "s4", title: "Dip (www.AudioCastle.net)", artist: "Danny Brown" },
+      { id: "s5", title: "Aruarian Dance (SoundCloud Rip)", artist: "Nujabes" },
+      { id: "s6", title: "Aruarian Dance", artist: "Nujabes" },
+      { id: "s7", title: "Creep (Acoustic)", artist: "Radiohead" },
+    ];
+    const tracks = ["Kumomi", "Blessing It -remix", "Latitude (remix)", "Dip", "Aruarian Dance", "Creep"].map(
+      (title) => ({ title }),
+    );
+    const { matched, extra } = matchAlbumSongs(tracks, songs);
+    // Duplicated subtitles still match their base titles, while junk subtitles only match as a fallback.
+    assert.equal(matched[0]?.id, "s1");
+    assert.equal(matched[1]?.id, "s2");
+    assert.equal(matched[2]?.id, "s3");
+    assert.equal(matched[3]?.id, "s4");
+    // The exact title wins over the subtitle variant, even though the junk copy is listed first.
+    assert.equal(matched[4]?.id, "s6");
+    // "Creep (Acoustic)" is a different recording, so it stays unmatched.
+    assert.equal(matched[5], undefined);
+    assert.deepEqual(
+      extra.map((song) => song.id),
+      ["s5", "s7"],
+    );
   });
 });

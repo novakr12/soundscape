@@ -1,6 +1,6 @@
 import { cleanAlbum, linkAlbums } from "./albums";
 import { resolveTracks } from "./aliases";
-import { albumIdFor, artistIdFor, mainArtist, slug, songArtist, songTitle } from "./catalog";
+import { albumIdFor, artistIdFor, baseTitleWithoutSubtitle, mainArtist, slug, songArtist, songTitle } from "./catalog";
 import { coverCacheKeys, coverUrl } from "./covers";
 import { saveTracks } from "./imports";
 import { getNavidrome } from "./navidrome";
@@ -126,6 +126,23 @@ export function matchAlbumSongs<T extends { title: string }>(tracks: T[], songs:
     const idx = list[cursor];
     used[idx] = 1;
     return songs[idx];
+  });
+  const byBase = new Map<string, number[]>();
+  for (let i = 0; i < songs.length; i++) {
+    if (used[i]) continue;
+    const base = baseTitleWithoutSubtitle(songs[i].title);
+    const key = base ? slug(base) : "";
+    if (!key) continue;
+    const list = byBase.get(key);
+    if (list) list.push(i);
+    else byBase.set(key, [i]);
+  }
+  tracks.forEach((track, i) => {
+    if (matched[i]) return;
+    const idx = byBase.get(titleKey(track.title))?.find((j) => used[j] === 0);
+    if (idx === undefined) return;
+    used[idx] = 1;
+    matched[i] = songs[idx];
   });
   const extra = songs.filter((_, i) => used[i] === 0);
   return { matched, extra };

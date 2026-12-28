@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { artistIdFor, artistParts, isSongId, mainArtist, songArtist, songTitle, trackIdFor } from "../lib/catalog";
+import {
+  artistIdFor,
+  artistParts,
+  baseTitleWithoutSubtitle,
+  isSongId,
+  mainArtist,
+  songArtist,
+  songTitle,
+  trackIdFor,
+} from "../lib/catalog";
 import { shuffled } from "../lib/shuffle";
 
 describe("songTitle", () => {
@@ -21,6 +30,11 @@ describe("songTitle", () => {
     ["HUMBLE. (prod. Mike WiLL Made-It)", "HUMBLE."],
     ["Get Lucky (feat. Pharrell Williams) [Radio Edit]", "Get Lucky"],
     ["Get Lucky (feat. Pharrell Williams) - Remastered", "Get Lucky"],
+    ["Kumomi (Kumomi)", "Kumomi"],
+    ["Lady Brown (Lady Brown)", "Lady Brown"],
+    ["Blessing It (remix) (Blessing It {remix})", "Blessing It (remix)"],
+    ["Latitude (remix) (Latitude (remix))", "Latitude (remix)"],
+    ["Kumomi (Kumomi) [Remastered 2020]", "Kumomi"],
   ]) {
     it(`"${title}" → "${expected}"`, () => assert.equal(songTitle(title), expected));
   }
@@ -37,6 +51,26 @@ describe("songTitle", () => {
     "Edit",
   ]) {
     it(`keeps "${title}" as its own song`, () => assert.equal(songTitle(title), title));
+  }
+});
+
+describe("baseTitleWithoutSubtitle", () => {
+  for (const [title, expected] of [
+    ["Dip (www.AudioCastle.net)", "Dip"],
+    ["Faust (PMEDIA)", "Faust"],
+    ["Thank You (BMF)", "Thank You"],
+  ]) {
+    it(`"${title}" → "${expected}"`, () => assert.equal(baseTitleWithoutSubtitle(title), expected));
+  }
+
+  for (const title of [
+    "Creep (Acoustic)",
+    "My High (The Martinez Brothers Remix)",
+    "Hey Jude (Instrumental)",
+    "Rap God (Live)",
+    "Song (Part 2)",
+  ]) {
+    it(`"${title}" → null`, () => assert.equal(baseTitleWithoutSubtitle(title), null));
   }
 });
 
