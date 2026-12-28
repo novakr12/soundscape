@@ -60,6 +60,8 @@ In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` i
 | `MUSIC_DIR` | Host music folder mounted read-only into bundled Navidrome (default `./music`) |
 | `NAVIDROME_PORT` | Host port for bundled Navidrome (default `4533`) |
 | `ND_TRANSCODINGCACHESIZE` | Disk space bundled Navidrome uses to keep converted Opus songs (default `2GB`) |
+| `BACKUP_DIR` | Folder `scripts/backup.sh` and `scripts/update.sh` write backups to, such as `~/soundscape-backups` (default `~/soundscape-backups`). The nightly timer reads it on every run, and a `[dir]` argument to `scripts/backup.sh` or `scripts/install-backup-timer.sh` overrides it |
+| `BACKUP_KEEP` | How many backups to keep before the oldest are deleted (default `14`) |
 
 ## Commands
 
@@ -70,7 +72,7 @@ In production, set `COMPOSE_PROFILES=navidrome` and `MUSIC_DIR=/path/to/music` i
 | `npm run db:covers` / `db:albums` / `db:genres` / `db:photos` / `db:artist-info` | Backfill covers, albums, genres, photos, and bios      |
 | `npm run db:dedupe`                                                              | Find or remove duplicate plays (`--apply` to delete)   |
 | `scripts/update.sh`                                                              | Back up, pull, rebuild, and restart production         |
-| `scripts/backup.sh` / `scripts/restore.sh <file>`                                | Back up or restore data                                |
+| `scripts/backup.sh [dir]` / `scripts/restore.sh <file>`                          | Back up or restore data                                |
 
 In production, run `npm` commands inside the `tools` container:
 

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+caller_pwd="$PWD"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
 source scripts/logo.sh
+source "$repo/scripts/backup-env.sh"
+resolve_backup_config "$repo" "" "$caller_pwd"
+
 files=(-f docker-compose.yml -f compose.prod.yml)
 if [ -f compose.local.yml ]; then files+=(-f compose.local.yml); fi
 compose() { docker compose "${files[@]}" "$@"; }
 
 if [ -n "$(compose ps --quiet --status running postgres)" ]; then
-  BACKUP_DIR="${BACKUP_DIR:-$HOME/soundscape-backups}/before-update" KEEP=3 scripts/backup.sh
+  BACKUP_DIR="$BACKUP_DIR/before-update" KEEP=3 scripts/backup.sh
 else
   echo "PostgreSQL isn't running, so there is no backup before this update"
 fi
