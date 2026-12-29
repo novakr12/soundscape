@@ -327,3 +327,15 @@ export async function forgetNavidromeCovers(userId: string) {
   const cacheKeys = rows.flatMap((row) => coverCacheKeys(row.id as string));
   if (cacheKeys.length > 0) await sql`DELETE FROM cover_cache WHERE track_id = ANY(${cacheKeys})`;
 }
+
+export function isUnmatchedNavidromeTrack(track: {
+  navidromeCheckedAt: unknown;
+  navidromeCover: string | null;
+  cover: string | null;
+}): boolean {
+  return (
+    track.navidromeCheckedAt != null &&
+    track.navidromeCover == null &&
+    (track.cover == null || !track.cover.startsWith("/api/cover/"))
+  );
+}
