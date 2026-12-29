@@ -34,23 +34,26 @@ export function normalizeTokenLabel(name: string): string {
   return name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 }
 
-export async function createToken(
+export async function createToken(userId: string, name: string): Promise<string> {
+  return (await issueToken(userId, name)).token;
+}
+
+export async function issueToken(
   userId: string,
   name: string,
-  options?: { replaceExisting?: boolean },
-): Promise<string> {
+  replaces?: number,
+): Promise<{ id: number; token: string }> {
   const label = normalizeTokenLabel(name);
   if (!label) throw new TokenError("Give the token a name, for example the app or device that will use it.");
-  if (options?.replaceExisting) {
-    await sql`DELETE FROM api_tokens WHERE user_id = ${userId} AND lower(name) = lower(${label})`;
-  }
+  if (replaces !== undefined) await revokeToken(userId, replaces);
   const [{ count }] = await sql`SELECT count(*)::int AS count FROM api_tokens WHERE user_id = ${userId}`;
   if (count >= MAX_TOKENS) throw new TokenError(`You can have at most ${MAX_TOKENS} tokens. Revoke one you don't use.`);
   const token = randomUUID();
-  await sql`
+  const [row] = await sql`
     INSERT INTO api_tokens (token, user_id, name, hint)
-    VALUES (${hash(token)}, ${userId}, ${label}, ${token.slice(-4)})`;
-  return token;
+    VALUES (${hash(token)}, ${userId}, ${label}, ${token.slice(-4)})
+    RETURNING id`;
+  return { id: Number(row.id), token };
 }
 
 export async function listTokens(userId: string): Promise<DeviceToken[]> {

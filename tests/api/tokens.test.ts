@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { sql } from "../../lib/postgres";
-import { createToken, listTokens, MAX_TOKENS, revokeToken, TokenError, userForAuthorization } from "../../lib/tokens";
+import {
+  createToken,
+  issueToken,
+  listTokens,
+  MAX_TOKENS,
+  revokeToken,
+  TokenError,
+  userForAuthorization,
+} from "../../lib/tokens";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const me = testUser();
@@ -62,6 +70,19 @@ describe("device tokens", () => {
       (await listTokens(me.userId)).some((t) => t.name === "Old laptop"),
       false,
     );
+  });
+
+  it("replaces only the token the same device got before", async () => {
+    const mine = await issueToken(me.userId, "Android (Pixel 7)");
+    const twin = await issueToken(me.userId, "Android (Pixel 7)");
+    const stranger = await issueToken(other.userId, "Android (Pixel 7)");
+    const again = await issueToken(me.userId, "Android (Pixel 7)", mine.id);
+    await issueToken(me.userId, "Tablet", stranger.id);
+    assert.equal(await userForAuthorization(`Token ${mine.token}`), null);
+    assert.equal(await userForAuthorization(`Token ${twin.token}`), me.userId);
+    assert.equal(await userForAuthorization(`Token ${again.token}`), me.userId);
+    assert.equal(await userForAuthorization(`Token ${stranger.token}`), other.userId);
+    assert.equal(await revokeToken(other.userId, stranger.id), true);
   });
 
   it("needs a name and stops at the limit", async () => {

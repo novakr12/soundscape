@@ -3,13 +3,29 @@
 import { useState } from "react";
 import { connectDesktop } from "./actions";
 
+function savedToken(key: string) {
+  try {
+    return Number(window.localStorage.getItem(key)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveToken(key: string, id: number) {
+  try {
+    window.localStorage.setItem(key, String(id));
+  } catch {}
+}
+
 export default function ConnectButton({ device }: { device: string }) {
   const [state, setState] = useState<{ busy?: boolean; error?: string; sent?: boolean }>({});
 
   async function connect() {
     setState({ busy: true });
-    const result = await connectDesktop(device);
+    const key = `soundscape-connect:${device}`;
+    const result = await connectDesktop(device, savedToken(key));
     if (!result.token || !result.user) return setState({ error: result.error ?? "Something went wrong." });
+    if (result.id) saveToken(key, result.id);
     const params = new URLSearchParams({ token: result.token, user: result.user });
     window.location.replace(`/desktop/connected#${params}`);
     setState({ sent: true });
