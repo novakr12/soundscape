@@ -11,7 +11,7 @@ export default function ConnectButton({ device }: { device: string }) {
     const result = await connectDesktop(device);
     if (!result.token || !result.user) return setState({ error: result.error ?? "Something went wrong." });
     const params = new URLSearchParams({ token: result.token, user: result.user });
-    window.location.href = `/desktop/connected#${params}`;
+    window.location.replace(`/desktop/connected#${params}`);
     setState({ sent: true });
   }
 

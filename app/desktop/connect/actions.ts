@@ -10,7 +10,7 @@ export type ConnectResult = { token?: string; user?: string; error?: string };
 export async function connectDesktop(device: string): Promise<ConnectResult> {
   const userId = await requireUserId();
   try {
-    const token = await createToken(userId, deviceName(device));
+    const token = await createToken(userId, deviceName(device), { replaceExisting: true });
     revalidatePath("/connect");
     return { token, user: userId };
   } catch (error) {

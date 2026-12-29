@@ -30,9 +30,20 @@ export type DeviceToken = {
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export async function createToken(userId: string, name: string): Promise<string> {
-  const label = name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+export function normalizeTokenLabel(name: string): string {
+  return name.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+}
+
+export async function createToken(
+  userId: string,
+  name: string,
+  options?: { replaceExisting?: boolean },
+): Promise<string> {
+  const label = normalizeTokenLabel(name);
   if (!label) throw new TokenError("Give the token a name, for example the app or device that will use it.");
+  if (options?.replaceExisting) {
+    await sql`DELETE FROM api_tokens WHERE user_id = ${userId} AND lower(name) = lower(${label})`;
+  }
   const [{ count }] = await sql`SELECT count(*)::int AS count FROM api_tokens WHERE user_id = ${userId}`;
   if (count >= MAX_TOKENS) throw new TokenError(`You can have at most ${MAX_TOKENS} tokens. Revoke one you don't use.`);
   const token = randomUUID();
