@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { paintAccent, resolveEffectiveAccent, resolvePendingCoverColor, tintedPalette } from "@/lib/accent";
+import { MONOCHROME_ACCENT_DARK, MONOCHROME_ACCENT_LIGHT } from "@/lib/ambient-color";
 import { nativePort, watchNativeBridge } from "@/lib/app-bridge";
 import { cachedCoverColor, sampleCoverColor } from "@/lib/cover-color";
 import { DEFAULT_OPTIONS, type PlayerOptions, watchOptions } from "@/lib/player-options";
@@ -18,7 +19,6 @@ export function usePlayerOptions() {
         syncThemeColor(next.theme, document);
         try {
           const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
-          bridge?.postMessage(JSON.stringify({ do: "icon", accent: next.accentIcon ? next.accent : null }));
           bridge?.postMessage(JSON.stringify({ do: "theme", theme: next.theme }));
         } catch {}
         optionsRef.current = next;
@@ -33,7 +33,6 @@ export function usePlayerOptions() {
         try {
           const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
           const current = optionsRef.current;
-          bridge?.postMessage(JSON.stringify({ do: "icon", accent: current.accentIcon ? current.accent : null }));
           bridge?.postMessage(JSON.stringify({ do: "theme", theme: current.theme }));
         } catch {}
       }),
@@ -44,20 +43,22 @@ export function usePlayerOptions() {
 }
 
 export function useDynamicAccent(
-  options: Pick<PlayerOptions, "accent" | "accentFromCover" | "accentTheme" | "theme">,
+  options: Pick<PlayerOptions, "accent" | "accentFromCover" | "accentTheme" | "accentIcon" | "theme">,
   activeCover: string | null,
 ) {
   const [coverTint, setCoverTint] = useState<{ src: string; color: string | null }>({ src: "", color: null });
   const [systemDark, setSystemDark] = useState(true);
   const accentPayloadRef = useRef<string | null>(null);
+  const iconPayloadRef = useRef<string | null>(null);
 
   useEffect(
     () =>
       watchNativeBridge(() => {
-        if (!accentPayloadRef.current) return;
+        if (!accentPayloadRef.current && !iconPayloadRef.current) return;
         try {
           const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
-          bridge?.postMessage(accentPayloadRef.current);
+          if (accentPayloadRef.current) bridge?.postMessage(accentPayloadRef.current);
+          if (iconPayloadRef.current) bridge?.postMessage(iconPayloadRef.current);
         } catch {}
       }),
     [],
@@ -114,15 +115,24 @@ export function useDynamicAccent(
       tinted: options.accentTheme,
     });
     accentPayloadRef.current = payload;
+    const monochrome = effectiveAccent === MONOCHROME_ACCENT_DARK || effectiveAccent === MONOCHROME_ACCENT_LIGHT;
+    let iconAccent: string | null = null;
+    if (options.accentIcon) {
+      iconAccent = monochrome ? options.accent : effectiveAccent;
+    }
+    const iconPayload = JSON.stringify({ do: "icon", accent: iconAccent });
+    iconPayloadRef.current = iconPayload;
     try {
       const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
       bridge?.postMessage(payload);
+      bridge?.postMessage(iconPayload);
     } catch {}
   }, [
     effectiveAccent,
     matchedCoverColor,
     options.accent,
     options.accentFromCover,
+    options.accentIcon,
     options.accentTheme,
     options.theme,
     dark,
