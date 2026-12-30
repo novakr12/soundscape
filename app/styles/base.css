@@ -320,10 +320,41 @@ li.row-gap {
 .chart > li:not(.row-gap):not(:has(details[open])),
 .music-songs > li:not(.row-gap):not(:has(details[open])),
 .feed > li:not(.row-gap):not(:has(details[open])),
-.ranked-list > li:not(.row-gap):not(:has(details[open])),
-table tbody tr:not(.row-gap) {
+.ranked-list > li:not(.row-gap):not(:has(details[open])) {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
+}
+
+.history-table {
+  table-layout: fixed;
+}
+
+.history-table td {
+  overflow-wrap: anywhere;
+}
+
+/* Read-only history: Played, Track, Artist. */
+.history-table th:nth-child(1) { width: 24%; }
+.history-table th:nth-child(2) { width: 44%; }
+.history-table th:nth-child(3) { width: 32%; }
+
+/* Editable history: .select, Played, Track, Artist, .row-actions. */
+.history-table:has(th.select) th.select { width: 1.75rem; }
+.history-table:has(th.select) th:nth-child(2) { width: 20%; }
+.history-table:has(th.select) th:nth-child(3) { width: 38%; }
+.history-table:has(th.select) th:nth-child(4) { width: auto; }
+.history-table:has(th.select) th:last-child { width: 6.5rem; }
+
+@media (max-width: 520px) {
+  /* Read-only history on narrow screens: Played, Track, Artist. */
+  .history-table:not(:has(th.select)) th:nth-child(1) { width: 26%; }
+  .history-table:not(:has(th.select)) th:nth-child(2) { width: 42%; }
+  .history-table:not(:has(th.select)) th:nth-child(3) { width: 32%; }
+
+  .history-table:has(th.select) th.select { width: 1.5rem; }
+  .history-table:has(th.select) th:nth-child(2) { width: 22%; }
+  .history-table:has(th.select) th:nth-child(3) { width: 36%; }
+  .history-table:has(th.select) th:last-child { width: 4.5rem; }
 }
 
 .columns {

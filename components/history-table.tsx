@@ -40,7 +40,7 @@ export default function HistoryTable({ plays, editable = true }: { plays: Histor
 
   if (!editable) {
     return (
-      <table>
+      <table className="history-table">
         <thead>
           <tr>
             <th>Played</th>
@@ -113,7 +113,7 @@ export default function HistoryTable({ plays, editable = true }: { plays: Histor
       )}
       {error && <p className="error">{error}</p>}
       {dialog}
-      <table>
+      <table className="history-table">
         <thead>
           <tr>
             <th className="select">

@@ -27,6 +27,19 @@ export function usePlayerOptions() {
     [],
   );
 
+  useEffect(
+    () =>
+      watchNativeBridge(() => {
+        try {
+          const bridge = nativePort(window as Window & { soundscapeNative?: unknown });
+          const current = optionsRef.current;
+          bridge?.postMessage(JSON.stringify({ do: "icon", accent: current.accentIcon ? current.accent : null }));
+          bridge?.postMessage(JSON.stringify({ do: "theme", theme: current.theme }));
+        } catch {}
+      }),
+    [],
+  );
+
   return { options, optionsRef };
 }
 

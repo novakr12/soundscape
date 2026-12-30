@@ -24,14 +24,23 @@ export default function VisibleRows<T>({ columns, items, renderRow, children }: 
 
   useEffect(() => {
     let frame = 0;
+    let resized = false;
     const update = () => {
       frame = 0;
+      const forceMeasure = resized;
+      resized = false;
       const top = above.current;
       const bottom = below.current;
       if (!top || !bottom) return;
       setView((current) => {
         const drawn = bottom.getBoundingClientRect().top - top.getBoundingClientRect().bottom;
-        const height = measuredHeight(drawn, current.end - current.start, current.height);
+        // Only re-learn the row height at the top of the list or after a resize. When the list is
+        // scrolled down, tall wrapped rows entering and leaving the window would keep changing the
+        // measured height, which moves the top spacer (start * height) and fights the scroll.
+        const height =
+          forceMeasure || current.start === 0
+            ? measuredHeight(drawn, current.end - current.start, current.height)
+            : current.height;
         const listTop = top.getBoundingClientRect().top;
         const next = visibleRows({
           count,
@@ -47,13 +56,17 @@ export default function VisibleRows<T>({ columns, items, renderRow, children }: 
     const soon = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    const onResize = () => {
+      resized = true;
+      soon();
+    };
     update();
     window.addEventListener("scroll", soon, { capture: true, passive: true });
-    window.addEventListener("resize", soon);
+    window.addEventListener("resize", onResize);
     return () => {
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("scroll", soon, { capture: true });
-      window.removeEventListener("resize", soon);
+      window.removeEventListener("resize", onResize);
     };
   }, [count]);
 
