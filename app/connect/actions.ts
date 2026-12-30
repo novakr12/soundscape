@@ -8,7 +8,7 @@ import { removeLastfmScrobbling } from "@/lib/lastfm-scrobble";
 import { NavidromeError, removeNavidrome, saveNavidrome } from "@/lib/navidrome";
 import { RelayError, removeRelay, saveRelay } from "@/lib/relay";
 import { requireUserId } from "@/lib/session";
-import { createToken, revokeToken, TokenError } from "@/lib/tokens";
+import { createToken, renameToken, revokeToken, TokenError } from "@/lib/tokens";
 
 export type TokenFormState = { error?: string; token?: string; name?: string };
 
@@ -29,6 +29,18 @@ export async function revokeDeviceToken(formData: FormData) {
   const userId = await requireUserId();
   await revokeToken(userId, Number(formData.get("id")));
   revalidatePath("/connect");
+}
+
+export async function renameDeviceToken(id: number, name: string): Promise<string | null> {
+  const userId = await requireUserId();
+  try {
+    await renameToken(userId, id, name);
+    revalidatePath("/connect");
+    return null;
+  } catch (error) {
+    if (error instanceof TokenError) return error.message;
+    throw error;
+  }
 }
 
 export type RelayFormState = {

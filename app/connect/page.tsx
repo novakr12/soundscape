@@ -10,8 +10,8 @@ import { disconnectJellyfin, disconnectNavidrome, stopLastfm, stopRelay } from "
 import JellyfinForm from "./jellyfin-form";
 import NavidromeForm from "./navidrome-form";
 import RelayForm from "./relay-form";
-import RevokeButton from "./revoke-button";
 import TokenForm from "./token-form";
+import TokenRow from "./token-row";
 
 const ADDRESS = "https://your-soundscape-address";
 
@@ -67,26 +67,21 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
                   <th>Created</th>
                   <th>Last used</th>
                   <th>
-                    <span className="visually-hidden">Revoke</span>
+                    <span className="visually-hidden">Actions</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {tokens.map((token) => (
-                  <tr key={token.id}>
-                    <td>
-                      {token.name}
-                      {token.hint && <small className="muted"> · ends in {token.hint}</small>}
-                    </td>
-                    <td className="muted">{formatDateTime(token.createdAt)}</td>
-                    <td>
-                      {token.lastUsedAt ? formatTimeAgo(token.lastUsedAt, now) : <span className="muted">Never</span>}
-                      {token.lastUsedBy && <small className="muted user-agent">{token.lastUsedBy}</small>}
-                    </td>
-                    <td>
-                      <RevokeButton id={token.id} name={token.name} />
-                    </td>
-                  </tr>
+                  <TokenRow
+                    key={token.id}
+                    id={token.id}
+                    name={token.name}
+                    hint={token.hint}
+                    created={formatDateTime(token.createdAt)}
+                    lastUsed={token.lastUsedAt ? formatTimeAgo(token.lastUsedAt, now) : null}
+                    lastUsedBy={token.lastUsedBy}
+                  />
                 ))}
               </tbody>
             </table>

@@ -76,6 +76,14 @@ export async function revokeToken(userId: string, id: number) {
   return rows.length > 0;
 }
 
+export async function renameToken(userId: string, id: number, name: string): Promise<string> {
+  const label = normalizeTokenLabel(name);
+  if (!label) throw new TokenError("Give the token a name, for example the app or device that will use it.");
+  const rows = await sql`UPDATE api_tokens SET name = ${label} WHERE user_id = ${userId} AND id = ${id} RETURNING name`;
+  if (rows.length === 0) throw new TokenError("That token no longer exists.");
+  return rows[0].name as string;
+}
+
 export async function revokeAuthorization(header: string | null): Promise<boolean> {
   const match = header?.match(/^token\s+(\S+)$/i);
   if (!match) return false;

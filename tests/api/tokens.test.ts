@@ -6,6 +6,7 @@ import {
   issueToken,
   listTokens,
   MAX_TOKENS,
+  renameToken,
   revokeToken,
   TokenError,
   userForAuthorization,
@@ -83,6 +84,17 @@ describe("device tokens", () => {
     assert.equal(await userForAuthorization(`Token ${again.token}`), me.userId);
     assert.equal(await userForAuthorization(`Token ${stranger.token}`), other.userId);
     assert.equal(await revokeToken(other.userId, stranger.id), true);
+  });
+
+  it("renames only your own tokens and keeps the token working", async () => {
+    const token = await createToken(me.userId, "Old name");
+    const id = (await listTokens(me.userId)).find((t) => t.name === "Old name")?.id ?? 0;
+    assert.equal(await renameToken(me.userId, id, "  Studio   laptop "), "Studio laptop");
+    assert.equal((await listTokens(me.userId)).find((t) => t.id === id)?.name, "Studio laptop");
+    assert.equal(await userForAuthorization(`Token ${token}`), me.userId);
+    await assert.rejects(() => renameToken(me.userId, id, "   "), TokenError);
+    await assert.rejects(() => renameToken(other.userId, id, "Stolen"), /no longer exists/);
+    assert.equal((await listTokens(me.userId)).find((t) => t.id === id)?.name, "Studio laptop");
   });
 
   it("needs a name and stops at the limit", async () => {
