@@ -12,10 +12,10 @@ Companion apps: [Desktop (Linux & Windows)](https://github.com/novakr12/soundsca
 
 - **Tracking & stats**: live plays, charts, leaderboards, friends, new-release radar, yearly recaps, and Last.fm import/scrobbling.
 - **Player**: Navidrome / OpenSubsonic full-song streaming (with Deezer/Apple Music previews as fallback), waveform seekbar, ReplayGain, crossfade, 10-band equalizer, visualizer, and sleep timer. The Android app can ask for smaller Opus copies on mobile data or for downloads (needs `ffmpeg` on the Navidrome server, which its Docker image includes); the now playing view then shows what is transcoded.
-- **Now Playing & lyrics**: full-screen theater view with ambient cover tint, synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)), quick finder, and light/dark themes.
+- **Now Playing & lyrics**: full-screen theater view with ambient cover tint, accent-tinted themes (optionally matched to the album cover and app icon), synced lyrics (Navidrome or [LRCLIB](https://lrclib.net)), quick finder, and light/dark themes.
 - **Queue & radio**: drag-and-drop queue reordering, save queue as a Navidrome playlist, and song/artist radio.
 - **Devices & listening parties**: remote playback and queue handoff across browsers, Desktop, and Android, plus synced listening parties.
-- **Notifications**: browser and mobile push notifications for followers, releases, milestones, and weekly recaps (requires HTTPS).
+- **Notifications & admin**: browser and mobile push notifications for followers, releases, milestones, and weekly recaps (requires HTTPS), plus Admin tools to merge/rename artists and songs or retry unmatched Navidrome tracks.
 
 ## Run it
 
