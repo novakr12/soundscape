@@ -14,6 +14,8 @@ import { sql } from "./postgres";
 
 export const PARTY_PREFIX = "party~";
 const PARTY_ID = /^[A-Za-z0-9_-]{12}$/;
+// Thresholds for keeping guest playback roughly in sync with the host without
+// constantly seeking on minor network jitter.
 const DRIFT_SECONDS = 3;
 const SEEK_JUMP_SECONDS = 3;
 const CORRECT_EVERY_MS = 15_000;
@@ -63,6 +65,8 @@ function newPartyId() {
   return randomBytes(9).toString("base64url");
 }
 
+// Guests stream through party-scoped IDs and cover URLs so they can listen along
+// without getting direct access to the host's Navidrome library.
 export function partySongId(partyId: string, songId: string) {
   return `${PARTY_PREFIX}${partyId}~${songId}`;
 }

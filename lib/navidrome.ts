@@ -44,6 +44,8 @@ export class NavidromeError extends Error {}
 
 class NavidromeRefused extends NavidromeError {}
 
+// Don't follow redirects automatically so a misconfigured or malicious server can't
+// bounce requests with Subsonic credentials to another host.
 function ask(url: string, init: Parameters<typeof request>[1] = {}) {
   return request(url, { ...init, redirect: "manual" });
 }
@@ -58,6 +60,8 @@ function normalizeServerUrl(input: string) {
   return url;
 }
 
+// Subsonic auth uses a per-request random salt and md5(password + salt) instead of
+// sending the raw password in the query string.
 function endpoint(server: Navidrome, method: string, params: [string, string][]) {
   const salt = randomBytes(8).toString("hex");
   const query = new URLSearchParams([

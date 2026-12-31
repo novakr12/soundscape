@@ -19,6 +19,8 @@ export function shuffleAll(length: number, random = Math.random) {
   return shuffled(inOrder(length), random);
 }
 
+// Queue playback stores tracks in a flat array plus an `order` index list so shuffle,
+// unshuffle, and reordering don't mutate or duplicate track objects.
 export function shuffleAfter(order: number[], position: number, random = Math.random) {
   return [...order.slice(0, position + 1), ...shuffled(order.slice(position + 1), random)];
 }
@@ -62,6 +64,7 @@ export function moveAt(order: number[], position: number, from: number, to: numb
   return { order: next, position: nextPosition };
 }
 
+// Drop tracks no longer referenced by `order` and remap indices to keep the array compact.
 export function compactTracks<T>(tracks: readonly T[], order: readonly number[]) {
   const used = new Set(order);
   const remap = new Map<number, number>();

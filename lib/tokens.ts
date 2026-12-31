@@ -6,6 +6,8 @@ export const TOKEN_TOUCH_AFTER_MS = 60 * 60 * 1000;
 const MAX_NAME = 60;
 const MAX_AGENT = 200;
 
+// Only write last_used_at once per hour (or when the user agent changes) to avoid
+// turning every scrobble/API call into a database write.
 export function shouldTouchToken(
   lastUsedAt: Date | null | undefined,
   lastUsedBy: string | null | undefined,
@@ -28,6 +30,7 @@ export type DeviceToken = {
   lastUsedBy?: string;
 };
 
+// Only the SHA-256 hash and the last 4 characters (for display) are stored.
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export function normalizeTokenLabel(name: string): string {

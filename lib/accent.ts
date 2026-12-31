@@ -17,6 +17,8 @@ export function isAccent(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 }
 
+// Hold onto the previous cover tint while the next track's artwork is still sampling
+// so the UI doesn't flash back to the default accent between songs.
 export function resolvePendingCoverColor(
   accentFromCover: boolean,
   activeCover: string | null,

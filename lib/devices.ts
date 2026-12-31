@@ -76,6 +76,8 @@ export type DeviceCommand =
   | { do: "remove"; ahead: number }
   | { do: "move"; from: number; to: number };
 
+// Devices heartbeat every 30s and are considered offline after 2.5 minutes without
+// a check-in. Queued remote commands expire after 30s so stale taps don't fire later.
 export const DEVICE_ONLINE_MS = 150_000;
 export const DEVICE_HEARTBEAT_MS = 30_000;
 export const COMMAND_KEEP_MS = 30_000;

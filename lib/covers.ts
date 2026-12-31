@@ -40,6 +40,8 @@ function parseIpv4(host: string): [number, number, number, number] | null {
   return octets.every((octet) => octet >= 0 && octet <= 255) ? (octets as [number, number, number, number]) : null;
 }
 
+// Block loopback, link-local, RFC1918, CGNAT, and multicast ranges when fetching
+// external cover art so user-supplied URLs can't reach internal services.
 function isPrivateIpv4([a, b, c]: [number, number, number, number]): boolean {
   return (
     a === 0 ||
