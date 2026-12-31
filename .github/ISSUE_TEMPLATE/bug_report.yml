@@ -1,0 +1,40 @@
+name: Bug report
+description: Report something that broke or behaves unexpectedly
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear summary of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Soundscape version or commit
+      placeholder: e.g. v0.2.23
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Browser, OS, and music server
+      placeholder: e.g. Firefox on Linux, Navidrome 0.55 (Docker)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (optional)
+      description: Paste any terminal output, crash trace, or drag-and-drop screenshots here.
