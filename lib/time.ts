@@ -59,7 +59,11 @@ export function startOfDay(day: string) {
   const [year, month, date] = day.split("-").map(Number);
   const utcMidnight = Date.UTC(year, month - 1, date);
   const guess = utcMidnight - offsetMs(new Date(utcMidnight));
-  return new Date(utcMidnight - offsetMs(new Date(guess)));
+  const candidate = new Date(utcMidnight - offsetMs(new Date(guess)));
+  if (localDay(candidate) !== day) {
+    return new Date(utcMidnight - offsetMs(candidate));
+  }
+  return candidate;
 }
 
 export function nextMidnight(now: Date) {

@@ -39,15 +39,35 @@ read_dotenv_var() {
     value="${trimmed#*=}"
     name="${name%"${name##*[![:space:]]}"}"
     value="${value#"${value%%[![:space:]]*}"}"
-    value="${value%"${value##*[![:space:]]}"}"
     case "$value" in
-      \"*\")
-        value="${value#\"}"
-        value="${value%\"}"
+      \"*)
+        local rest="${value#\"}"
+        if [[ "$rest" == *\"* ]]; then
+          local inner="${rest%%\"*}"
+          local after="${rest#*\"}"
+          after="${after#"${after%%[![:space:]]*}"}"
+          if [ -z "$after" ] || [[ "$after" == \#* ]]; then
+            value="$inner"
+          fi
+        fi
         ;;
-      \'*\')
-        value="${value#\'}"
-        value="${value%\'}"
+      \'*)
+        local rest="${value#\'}"
+        if [[ "$rest" == *\'* ]]; then
+          local inner="${rest%%\'*}"
+          local after="${rest#*\'}"
+          after="${after#"${after%%[![:space:]]*}"}"
+          if [ -z "$after" ] || [[ "$after" == \#* ]]; then
+            value="$inner"
+          fi
+        fi
+        ;;
+      *)
+        case "$value" in
+          \#*) value="" ;;
+          *[[:space:]]\#*) value="${value%%[[:space:]]#*}" ;;
+        esac
+        value="${value%"${value##*[![:space:]]}"}"
         ;;
     esac
     if [ "$name" = "$key" ]; then
@@ -116,6 +136,12 @@ resolve_backup_config() {
       KEEP=14
     fi
   fi
+
+  if [[ ! "$KEEP" =~ ^[0-9]+$ ]] || [ "$((10#$KEEP))" -lt 1 ]; then
+    echo "BACKUP_KEEP/KEEP must be a whole number of at least 1 (got: $KEEP)" >&2
+    return 1
+  fi
+  KEEP="$((10#$KEEP))"
 
   export BACKUP_DIR KEEP
 }

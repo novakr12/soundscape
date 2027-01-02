@@ -46,3 +46,48 @@ describe("scripts/restore.sh", () => {
     );
   });
 });
+
+describe("scripts/backup-env.sh", () => {
+  function resolveEnv(dotenv: string, extraEnv: Record<string, string> = {}) {
+    const root = mkdtempSync(path.join(tmpdir(), "soundscape-backup-env-"));
+    try {
+      writeFileSync(path.join(root, ".env"), dotenv);
+      const env: NodeJS.ProcessEnv = { ...process.env, HOME: root };
+      delete env.BACKUP_DIR;
+      delete env.BACKUP_KEEP;
+      delete env.KEEP;
+      Object.assign(env, extraEnv);
+      return spawnSync(
+        "bash",
+        [
+          "-c",
+          'set -euo pipefail; source scripts/backup-env.sh; resolve_backup_config "$1"; printf "%s|%s" "$BACKUP_DIR" "$KEEP"',
+          "_",
+          root,
+        ],
+        { env, encoding: "utf8" },
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("strips inline comments from unquoted and quoted .env values", () => {
+    const run = resolveEnv("BACKUP_KEEP=30 # a month\nBACKUP_DIR=~/soundscape-backups # on the NAS\n");
+    assert.equal(run.status, 0, run.stderr);
+    const [dir, keep] = run.stdout.split("|");
+    assert.equal(keep, "30");
+    assert.ok(dir.endsWith("/soundscape-backups"), dir);
+
+    const quoted = resolveEnv('BACKUP_DIR="/tmp/my # backups" # comment\nBACKUP_KEEP="08" # keep\n');
+    assert.equal(quoted.status, 0, quoted.stderr);
+    assert.equal(quoted.stdout, "/tmp/my # backups|8");
+  });
+
+  it("refuses zero or non-numeric BACKUP_KEEP values", () => {
+    for (const bad of ["BACKUP_KEEP=0\n", "BACKUP_KEEP=-5\n", "BACKUP_KEEP=abc\n"]) {
+      const run = resolveEnv(bad);
+      assert.notEqual(run.status, 0, bad);
+    }
+  });
+});
