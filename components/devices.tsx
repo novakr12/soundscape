@@ -58,18 +58,95 @@ const MEDIA_EVENTS = [
   "ended",
 ];
 
-function deviceId() {
-  const given = givenDevice(appView()).id;
-  if (given) return given;
+const DEVICE_CLAIM_CHANNEL = "soundscape:device-ids";
+const CLAIM_WAIT_MS = 50;
+
+function readSavedDeviceId() {
   try {
-    const saved = sessionStorage.getItem(ID_KEY);
-    if (saved) return saved;
-    const made = newDeviceId();
-    sessionStorage.setItem(ID_KEY, made);
-    return made;
+    return sessionStorage.getItem(ID_KEY);
   } catch {
-    return newDeviceId();
+    return null;
   }
+}
+
+function saveDeviceId(id: string) {
+  try {
+    sessionStorage.setItem(ID_KEY, id);
+  } catch {}
+}
+
+function tryWebLock(id: string): Promise<(() => void) | null> {
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(`soundscape:device:${id}`, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          resolve(null);
+          return;
+        }
+        return new Promise<void>((done) => {
+          resolve(done);
+        });
+      })
+      .catch(() => resolve(() => {}));
+  });
+}
+
+async function claimDeviceId(): Promise<{ id: string; release: () => void }> {
+  const given = givenDevice(appView()).id;
+  if (given) return { id: given, release: () => {} };
+
+  const saved = readSavedDeviceId();
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    const first = saved ?? newDeviceId();
+    const held = await tryWebLock(first);
+    if (held) {
+      saveDeviceId(first);
+      return { id: first, release: held };
+    }
+    const fresh = newDeviceId();
+    saveDeviceId(fresh);
+    const freshHeld = (await tryWebLock(fresh)) ?? (() => {});
+    return { id: fresh, release: freshHeld };
+  }
+
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(DEVICE_CLAIM_CHANNEL);
+    const nonce = newDeviceId();
+    let id = saved ?? newDeviceId();
+    if (saved) {
+      const taken = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), CLAIM_WAIT_MS);
+        const onMessage = (event: MessageEvent) => {
+          if (event.data?.type === "taken" && event.data?.id === saved && event.data?.nonce === nonce) {
+            clearTimeout(timer);
+            channel.removeEventListener("message", onMessage);
+            resolve(true);
+          }
+        };
+        channel.addEventListener("message", onMessage);
+        channel.postMessage({ type: "claim", id: saved, nonce });
+      });
+      if (taken) id = newDeviceId();
+    }
+    saveDeviceId(id);
+    const defend = (event: MessageEvent) => {
+      if (event.data?.type === "claim" && event.data?.id === id && event.data?.nonce !== nonce) {
+        channel.postMessage({ type: "taken", id, nonce: event.data.nonce });
+      }
+    };
+    channel.addEventListener("message", defend);
+    return {
+      id,
+      release: () => {
+        channel.removeEventListener("message", defend);
+        channel.close();
+      },
+    };
+  }
+
+  const id = saved ?? newDeviceId();
+  saveDeviceId(id);
+  return { id, release: () => {} };
 }
 
 export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | null): DeviceLink {
@@ -83,7 +160,9 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
     setMe(null);
     if (!username) return;
     const kind = deviceKind(window as Window & { soundscapeDesktop?: unknown }, navigator.userAgent);
-    const self = { id: deviceId(), name: givenDevice(appView()).name ?? deviceName(kind, navigator.userAgent), kind };
+    const name = givenDevice(appView()).name ?? deviceName(kind, navigator.userAgent);
+    let self: { id: string; name: string; kind: DeviceKind } | null = null;
+    let releaseId = () => {};
     let stopped = false;
     let reporting = false;
     let reportAgain = false;
@@ -95,11 +174,11 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       if (typeof serverNow === "number") setOffset(serverNow - Date.now());
     };
     const keep = (device: Device) => {
-      if (device.id === self.id) return;
+      if (!self || device.id === self.id) return;
       setDevices((before) => new Map(before).set(device.id, keepNewerDevice(before.get(device.id), device)));
     };
     const report = async () => {
-      if (stopped || isHeld(appView())) return;
+      if (stopped || !self || isHeld(appView())) return;
       if (reporting) {
         reportAgain = true;
         return;
@@ -125,7 +204,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       }, REPORT_AFTER_MS);
     };
     const take = async () => {
-      if (isHeld(appView())) return;
+      if (!self || isHeld(appView())) return;
       const response = await fetch("/api/devices/take", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -143,7 +222,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       setDevices((before) => {
         const next = new Map<string, Device>();
         for (const each of answer?.devices ?? []) {
-          if (each.id === self.id) continue;
+          if (self && each.id === self.id) continue;
           next.set(each.id, keepNewerDevice(before.get(each.id), each));
         }
         return next;
@@ -151,7 +230,7 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       return "ok";
     };
     const leave = () => {
-      if (isHeld(appView())) return;
+      if (!self || isHeld(appView())) return;
       navigator.sendBeacon?.(
         "/api/devices/leave",
         new Blob([JSON.stringify({ id: self.id })], { type: "application/json" }),
@@ -177,45 +256,56 @@ export function useDeviceLink(local: RefObject<LocalPlayer>, username: string | 
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", back);
       window.removeEventListener("soundscape-device-report", wake);
+      releaseId();
+      releaseId = () => {};
     };
 
     reportRef.current = reportSoon;
-    load().then((result) => {
-      if (stopped) return;
-      if (result === "out") {
-        stop();
+    claimDeviceId().then(({ id, release }) => {
+      if (stopped) {
+        release();
         return;
       }
-      setMe(self);
-      report();
-      live = openLiveSource("/api/devices/live", (source) => {
-        source.addEventListener("open", () => {
-          take();
-          load();
-        });
-        source.addEventListener("device", (event) => {
-          const data = JSON.parse((event as MessageEvent).data) as { now: number; device: Device };
-          learnClock(data.now);
-          keep(data.device);
-        });
-        source.addEventListener("gone", (event) => {
-          const { id } = JSON.parse((event as MessageEvent).data) as { id: string };
-          setDevices((before) => {
-            const after = new Map(before);
-            after.delete(id);
-            return after;
+      releaseId = release;
+      self = { id, name, kind };
+      const claimed = self;
+      load().then((result) => {
+        if (stopped) return;
+        if (result === "out") {
+          stop();
+          return;
+        }
+        setMe(claimed);
+        report();
+        live = openLiveSource("/api/devices/live", (source) => {
+          source.addEventListener("open", () => {
+            take();
+            load();
+          });
+          source.addEventListener("device", (event) => {
+            const data = JSON.parse((event as MessageEvent).data) as { now: number; device: Device };
+            learnClock(data.now);
+            keep(data.device);
+          });
+          source.addEventListener("gone", (event) => {
+            const { id: goneId } = JSON.parse((event as MessageEvent).data) as { id: string };
+            setDevices((before) => {
+              const after = new Map(before);
+              after.delete(goneId);
+              return after;
+            });
+          });
+          source.addEventListener("command", (event) => {
+            const { to } = JSON.parse((event as MessageEvent).data) as { to: string };
+            if (to === claimed.id) take();
           });
         });
-        source.addEventListener("command", (event) => {
-          const { to } = JSON.parse((event as MessageEvent).data) as { to: string };
-          if (to === self.id) take();
-        });
+        heartbeat = setInterval(report, DEVICE_HEARTBEAT_MS);
+        for (const eventName of MEDIA_EVENTS) document.addEventListener(eventName, onMediaEvent, true);
+        window.addEventListener("pagehide", leave);
+        window.addEventListener("pageshow", back);
+        window.addEventListener("soundscape-device-report", wake);
       });
-      heartbeat = setInterval(report, DEVICE_HEARTBEAT_MS);
-      for (const name of MEDIA_EVENTS) document.addEventListener(name, onMediaEvent, true);
-      window.addEventListener("pagehide", leave);
-      window.addEventListener("pageshow", back);
-      window.addEventListener("soundscape-device-report", wake);
     });
     return () => {
       stop();

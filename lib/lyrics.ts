@@ -86,10 +86,16 @@ async function songFacts(query: LyricsQuery): Promise<SongFacts | null> {
     SELECT t.title, a.name AS artist, t.duration_ms, al.title AS album
     FROM tracks t JOIN artists a ON a.id = t.artist_id LEFT JOIN albums al ON al.id = t.album_id
     WHERE t.id = ${query.trackId}`;
-  const artist = query.artist ?? (row?.artist as string | undefined);
-  const title = query.title ?? (row?.title as string | undefined);
+  const inCatalog = Boolean(row);
+  const shared = inCatalog && !query.songId;
+  const dbArtist = row?.artist as string | undefined;
+  const dbTitle = row?.title as string | undefined;
+  const dbAlbum = (row?.album as string | null | undefined) ?? undefined;
+  const artist = shared ? (dbArtist ?? query.artist) : (query.artist ?? dbArtist);
+  const title = shared ? (dbTitle ?? query.title) : (query.title ?? dbTitle);
   if (!artist || !title) return null;
   const durationMs = row?.duration_ms as number | null | undefined;
+  const stored = durationMs ? durationMs / 1000 : undefined;
   const queryDuration =
     typeof query.duration === "number" && Number.isFinite(query.duration) && query.duration > 0
       ? query.duration
@@ -97,9 +103,10 @@ async function songFacts(query: LyricsQuery): Promise<SongFacts | null> {
   return {
     artist,
     title,
-    album: query.album ?? (row?.album as string | null | undefined) ?? undefined,
-    seconds: queryDuration ?? (durationMs ? durationMs / 1000 : undefined),
-    inCatalog: Boolean(row),
+    album: shared ? (dbAlbum ?? query.album) : (query.album ?? dbAlbum),
+    // Without a songId the answer is shared by everyone, and the client may only know the length of its preview.
+    seconds: query.songId ? (queryDuration ?? stored) : (stored ?? queryDuration),
+    inCatalog,
   };
 }
 

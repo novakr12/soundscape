@@ -13,6 +13,7 @@ const FADE_TICK_MS = 100;
 const SKIP_BROKEN_AFTER_MS = 1500;
 const GIVE_UP_LOADING_AFTER_MS = 12_000;
 const PREPARE_NEXT_SECONDS = 10;
+const LOAD_BEFORE_FADE_SECONDS = 5;
 const WATCH_END_SECONDS = 1.5;
 const START_NEXT_EARLY_MS = 13;
 const CLOSE_TO_END_SECONDS = 0.25;
@@ -142,7 +143,8 @@ export function useAudioDeck({
     const standby = standbyRef.current;
     const length = lengthOf(audio);
     if (!audio || !standby || fading.current || repeatRef.current === "one" || !Number.isFinite(length)) return;
-    if (length - audio.currentTime > PREPARE_NEXT_SECONDS) return;
+    const ahead = Math.max(PREPARE_NEXT_SECONDS, optionsRef.current.crossfade + LOAD_BEFORE_FADE_SECONDS);
+    if (length - audio.currentTime > ahead) return;
     const index = nextPosition(positionRef.current, orderRef.current.length, repeatRef.current);
     if (index === null || index === positionRef.current) return;
     const key = preparedKey(index);
@@ -280,8 +282,9 @@ export function useAudioDeck({
     if (index === null || index === positionRef.current) return;
     const seconds = crossfadeSeconds(index);
     if (seconds <= 0 || lengthOf(audio) < seconds * 3) return;
-    if ((lengthOf(audio) - audio.currentTime) / audio.playbackRate > seconds) return;
-    handOver(index, seconds);
+    const left = (lengthOf(audio) - audio.currentTime) / audio.playbackRate;
+    if (left > seconds) return;
+    handOver(index, Math.max(left, 0));
   }
 
   function finishEarly(id: number) {

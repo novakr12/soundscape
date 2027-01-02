@@ -6,6 +6,7 @@ import { trackIdFor } from "../../lib/catalog";
 import { importListens } from "../../lib/imports";
 import { getJellyfin, playbackFor, pollJellyfin, removeJellyfin, saveJellyfin } from "../../lib/jellyfin";
 import { getListening, USER_CHANNEL } from "../../lib/live";
+import { nowPlaying as shareNowPlaying } from "../../lib/now-playing";
 import { sql } from "../../lib/postgres";
 import { createToken } from "../../lib/tokens";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
@@ -187,6 +188,7 @@ describe("Jellyfin playback", () => {
     const still = await poll();
     assert.equal(still?.pausedAt, listening?.pausedAt);
     assert.deepEqual(published, []);
+    assert.equal((await shareNowPlaying(user.userId)).state, "last");
   });
 
   it("clears Listening now when playback stops, and lets other players in again", async () => {

@@ -20,6 +20,7 @@ export function useRadio({
   repeat,
   autoplayOption,
   hasAwayDevice,
+  partyGuest,
   playAll,
   onResetShuffle,
   arrange,
@@ -34,6 +35,7 @@ export function useRadio({
   repeat: Repeat;
   autoplayOption: boolean;
   hasAwayDevice: boolean;
+  partyGuest: boolean;
   playAll: (list: PlayerTrack[], first?: number) => void;
   onResetShuffle: () => void;
   arrange: (nextTracks: PlayerTrack[], nextOrder: number[], index: number) => void;
@@ -141,9 +143,15 @@ export function useRadio({
   }
   refillRef.current = refill;
 
+  // The host picks the songs at a party: one of our own would make the server take us out of it.
+  useEffect(() => {
+    if (partyGuest) stopRadio();
+  }, [partyGuest, stopRadio]);
+
   useEffect(() => {
     if (
       hasAwayDevice ||
+      partyGuest ||
       radioLoading.current ||
       radioRetryTimer.current !== null ||
       orderLength - position > RADIO_REFILL_AT
@@ -158,7 +166,7 @@ export function useRadio({
     if (autoplayOption && last && repeat === "off" && gaveUpOn.current !== last.trackId) {
       setRadio({ trackId: last.trackId });
     }
-  }, [hasAwayDevice, orderLength, position, radio, queue, autoplayOption, repeat]);
+  }, [hasAwayDevice, partyGuest, orderLength, position, radio, queue, autoplayOption, repeat]);
 
   useEffect(() => clearRadioRetry, [clearRadioRetry]);
 

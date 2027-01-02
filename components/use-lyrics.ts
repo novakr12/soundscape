@@ -29,16 +29,20 @@ export function useLyrics({
   time,
   playing,
   audio,
+  full = false,
   enabled = true,
 }: {
   track: PlayerTrack;
   time: () => number;
   playing?: boolean;
   audio?: RefObject<HTMLAudioElement | null>;
+  full?: boolean;
   enabled?: boolean;
 }) {
   const clock = useRef(time);
   clock.current = time;
+  const fullNow = useRef(full);
+  fullNow.current = full;
   const key = keyOf(track);
   const [state, setState] = useState<State>(() =>
     lyricsCache.has(key) ? { key, lyrics: lyricsCache.get(key) ?? null } : { key, loading: true },
@@ -63,7 +67,7 @@ export function useLyrics({
     const rawDuration =
       typeof track.duration === "number" && Number.isFinite(track.duration) && track.duration > 0
         ? track.duration
-        : audio?.current && Number.isFinite(audio.current.duration) && audio.current.duration > 0
+        : fullNow.current && audio?.current && Number.isFinite(audio.current.duration) && audio.current.duration > 0
           ? audio.current.duration
           : undefined;
     if (rawDuration !== undefined) params.set("duration", String(Math.round(rawDuration * 10) / 10));

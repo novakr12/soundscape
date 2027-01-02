@@ -27,6 +27,7 @@ export type BridgeTrack = {
   cover: string | null;
   duration: number | null;
   level: number;
+  gain?: Gain;
 };
 
 export type BridgeCommand = "play" | "pause" | "toggle" | "next" | "previous" | "seek";
@@ -105,6 +106,7 @@ export function bridgeTracks(inPlayOrder: BridgeTrackInput[], levelling: boolean
     cover: track.cover ?? null,
     duration: typeof track.duration === "number" && track.duration > 0 ? track.duration : null,
     level: levelAt(inPlayOrder, at, levelling),
+    ...(track.gain ? { gain: track.gain } : {}),
   }));
 }
 

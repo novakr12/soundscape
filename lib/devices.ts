@@ -1,3 +1,4 @@
+import { ALBUM_HREF, ARTIST_HREF } from "./play-queue";
 import { cleanText } from "./text";
 
 export const DEVICE_KINDS = ["browser", "desktop", "android"] as const;
@@ -117,13 +118,18 @@ export function readDeviceTrack(value: unknown): DeviceTrack | null {
     album: text(value.album),
     cover: cover && (isOwnPath(cover) || cover.startsWith("https://")) ? cover : null,
     songId: text(value.songId, 100),
-    albumHref: albumHref && isOwnPath(albumHref) ? albumHref : null,
-    artistHref: artistHref && isOwnPath(artistHref) ? artistHref : null,
+    albumHref: albumHref && isOwnPath(albumHref) && ALBUM_HREF.test(albumHref) ? albumHref : null,
+    artistHref: artistHref && isOwnPath(artistHref) && ARTIST_HREF.test(artistHref) ? artistHref : null,
   };
 }
 
 function isOwnPath(path: string) {
-  return path.startsWith("/") && !path.startsWith("//");
+  if (!path.startsWith("/") || path.startsWith("//") || /[\\\s\p{Cc}]/u.test(path)) return false;
+  try {
+    return new URL(path, "http://soundscape.invalid").origin === "http://soundscape.invalid";
+  } catch {
+    return false;
+  }
 }
 
 function readUpNext(value: unknown): UpNext[] {
@@ -194,13 +200,12 @@ export function readHandedTrack(value: unknown): HandedTrack | null {
   if (!track || !isRecord(value)) return null;
   const duration = finite(value.duration);
   const level = finite(value.level);
-  const albumHref = text(value.albumHref, 1000);
   return {
     trackId: track.trackId,
     title: track.title,
     artist: track.artist,
     ...(track.album ? { album: track.album } : {}),
-    ...(albumHref && isOwnPath(albumHref) ? { albumHref } : {}),
+    ...(track.albumHref ? { albumHref: track.albumHref } : {}),
     ...(track.artistHref ? { artistHref: track.artistHref } : {}),
     ...(track.cover ? { cover: track.cover } : {}),
     ...(track.songId ? { songId: track.songId } : {}),

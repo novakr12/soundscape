@@ -146,6 +146,8 @@ async function applyPlayback(userId: string, playback: Playback | null, now = Da
     return;
   }
 
+  if (playback.paused && current && !fromJellyfin) return;
+
   const trackId = await resolveTrackId(playback.artist, playback.title);
   const sameTrack = fromJellyfin && current.trackId === trackId;
   const unchanged =

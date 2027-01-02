@@ -38,6 +38,8 @@ describe("bridgeTracks", () => {
     assert.ok(tracks[0].level < 1);
     assert.equal(tracks[2].level, 1);
     assert.equal(tracks[2].cover, "/api/cover/b-1");
+    assert.deepEqual(tracks[0].gain, { track: -6, album: -4 });
+    assert.equal(tracks[2].gain, undefined);
   });
 
   it("plays everything at full level when levelling is off", () => {

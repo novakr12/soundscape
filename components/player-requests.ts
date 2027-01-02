@@ -2,6 +2,7 @@ import { BRIDGE_EVENTS } from "@/lib/app-bridge";
 import { type PlayerTrack, trackIds } from "@/lib/player-tracks";
 import type { QueueSaveResult } from "@/lib/queue-playlist";
 import type { RadioMore, RadioSeed } from "@/lib/radio";
+import { forgetPlay, keepPlay, newPlayId, type WaitingPlay, waitingPlays } from "@/lib/waiting-plays";
 
 const NATIVE_SAVE_TIMEOUT_MS = 30_000;
 
@@ -17,9 +18,30 @@ export function announceNowPlaying(track: PlayerTrack) {
   postJson("/api/now-playing", trackIds(track)).catch(() => {});
 }
 
-export async function countPlay(track: PlayerTrack) {
-  const response = await postJson("/api/play", trackIds(track));
+async function sendPlay({ at, ...play }: WaitingPlay) {
+  const response = await postJson("/api/play", { ...play, agoMs: Math.max(0, Date.now() - at) });
+  if (response.status >= 500) throw new Error(`The play wasn't saved (${response.status})`);
   return response.ok ? ((await response.json()) as { trackId?: string; artist?: string }) : null;
+}
+
+export async function countPlay(track: PlayerTrack, username: string | null) {
+  const play = { ...trackIds(track), playId: newPlayId(), at: Date.now() };
+  // Kept before it is sent, so closing the page or losing the server now doesn't lose the play.
+  if (username) keepPlay(username, play);
+  const saved = await sendPlay(play);
+  if (username) forgetPlay(username, play.playId);
+  return saved;
+}
+
+export async function sendWaitingPlays(username: string) {
+  for (const play of waitingPlays(username)) {
+    try {
+      await sendPlay(play);
+    } catch {
+      return;
+    }
+    forgetPlay(username, play.playId);
+  }
 }
 
 export async function radioBatch(seed: RadioSeed, exclude: string[], more: RadioMore = {}) {

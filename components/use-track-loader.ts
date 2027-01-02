@@ -114,8 +114,11 @@ export function useTrackLoader({
       audio.addEventListener(
         "loadedmetadata",
         () => {
-          if (id !== playing.current) return;
-          audio.currentTime = Number.isFinite(lengthOf(audio)) ? Math.min(at, Math.max(lengthOf(audio) - 1, 0)) : at;
+          if (id !== playing.current || fellBack.current) return;
+          const length = lengthOf(audio);
+          // A source that ends before `at` is a preview, not the song that was playing.
+          if (length <= at) audio.currentTime = 0;
+          else audio.currentTime = Number.isFinite(length) ? Math.min(at, Math.max(length - 1, 0)) : at;
           pendingTime.current = 0;
         },
         { once: true },
@@ -214,6 +217,7 @@ export function useTrackLoader({
     stopWaiting();
     if (!fellBack.current) {
       fellBack.current = true;
+      pendingTime.current = 0;
       setFullKnown(true);
       describe(track, false);
       audio.src = `/api/preview/${encodeURIComponent(track.trackId)}`;

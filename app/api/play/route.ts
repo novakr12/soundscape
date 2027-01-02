@@ -6,6 +6,7 @@ import { isSongId } from "@/lib/navidrome";
 import { recordPlay } from "@/lib/plays";
 import { relayPlay } from "@/lib/relay";
 import { sessionOrTokenUser } from "@/lib/token-auth";
+import { isPlayId, OLDEST_PLAY_MS } from "@/lib/waiting-plays";
 
 export async function POST(request: Request) {
   const userId = await sessionOrTokenUser(request);
@@ -21,18 +22,28 @@ export async function POST(request: Request) {
   }
 
   const songId = typeof body?.songId === "string" && isSongId(body.songId) ? body.songId : null;
-  let play = await recordPlay(userId, trackId);
+  const agoMs =
+    typeof body.agoMs === "number" && Number.isFinite(body.agoMs)
+      ? Math.min(Math.max(body.agoMs, 0), OLDEST_PLAY_MS)
+      : 0;
+  const details = {
+    playedAt: new Date(Date.now() - agoMs),
+    ...(isPlayId(body.playId) ? { playId: body.playId } : {}),
+  };
+  let play = await recordPlay(userId, trackId, details);
   let savedNew = false;
   if (!play && songId) {
     const saved = await saveNavidromeSong(userId, songId);
     if (saved) {
-      play = await recordPlay(userId, saved);
+      play = await recordPlay(userId, saved, details);
       savedNew = Boolean(play);
     }
   }
   if (!play) {
     return NextResponse.json({ error: `Unknown track: ${trackId}` }, { status: 404 });
   }
+
+  if (play.repeated) return NextResponse.json(play);
 
   after(() =>
     scrobbleToLastfm(userId, [{ artist: play.artist, title: play.title, playedAt: new Date(play.playedAt) }]),

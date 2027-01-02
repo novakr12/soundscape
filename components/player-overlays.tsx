@@ -184,6 +184,7 @@ export function PlayerOverlays({
         <LyricsPanel
           track={current}
           audio={activeAudio}
+          full={full}
           time={() => audioRef.current?.currentTime ?? 0}
           onSeek={(seconds) => {
             if (audioRef.current) audioRef.current.currentTime = seconds;
@@ -257,6 +258,7 @@ export function PlayerOverlays({
               .join(" · ") || "Now playing"
           }
           audio={activeAudio}
+          full={full}
           time={() => audioRef.current?.currentTime ?? 0}
           onSeek={(seconds) => {
             if (audioRef.current) audioRef.current.currentTime = seconds;

@@ -22,6 +22,13 @@ export function visibleRows({
   return { start, end };
 }
 
+/** The rows to draw now: a list that is or became short is drawn whole, whatever window an earlier list left behind. */
+export function drawnRows(view: RowWindow, count: number, firstItems: number): RowWindow {
+  if (count <= firstItems) return { start: 0, end: count };
+  const start = Math.min(view.start, count);
+  return { start, end: Math.min(Math.max(view.end, start), count) };
+}
+
 export function measuredHeight(drawnHeight: number, drawnRows: number, previous: number) {
   if (drawnRows <= 0 || !(drawnHeight > 0)) return previous;
   const measured = drawnHeight / drawnRows;

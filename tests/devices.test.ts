@@ -14,6 +14,7 @@ import {
   readDeviceCommand,
   readDeviceReport,
   readDeviceState,
+  readHandedTrack,
   reconcileAsked,
   shownPlayback,
   timeNow,
@@ -442,5 +443,31 @@ describe("device helpers", () => {
       null,
     );
     assert.equal(reconcileAsked({ sleep: null, since: 1000, sentAt: 1000 }, { at: 1010, state: base }), null);
+  });
+
+  it("rejects off-site backslash or whitespace links on handed tracks", () => {
+    const evil = readHandedTrack({
+      ...song,
+      albumHref: "/\\evil.com/login",
+      artistHref: "/\t/evil.com",
+      cover: "/\\evil.com/c.png",
+    });
+    assert.equal(evil?.albumHref, undefined);
+    assert.equal(evil?.artistHref, undefined);
+    assert.equal(evil?.cover, undefined);
+
+    const odd = readHandedTrack({ ...song, albumHref: "/.//evil.com/login", artistHref: "/x" });
+    assert.equal(odd?.albumHref, undefined);
+    assert.equal(odd?.artistHref, undefined);
+
+    const safe = readHandedTrack({
+      ...song,
+      albumHref: "/album/record",
+      artistHref: "/artist/band",
+      cover: "/api/cover/t1",
+    });
+    assert.equal(safe?.albumHref, "/album/record");
+    assert.equal(safe?.artistHref, "/artist/band");
+    assert.equal(safe?.cover, "/api/cover/t1");
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { measuredHeight, type RowWindow, visibleRows } from "@/lib/visible-rows";
+import { drawnRows, measuredHeight, type RowWindow, visibleRows } from "@/lib/visible-rows";
 
 const FIRST_ITEMS = 30;
 const SPARE_ITEMS = 12;
@@ -89,8 +89,7 @@ export default function VisibleList<T>({
     };
   }, [count, firstItems, spare]);
 
-  const start = Math.min(view.start, count);
-  const end = Math.min(Math.max(view.end, start), count);
+  const { start, end } = drawnRows(view, count, firstItems);
   const Tag = as;
 
   return (

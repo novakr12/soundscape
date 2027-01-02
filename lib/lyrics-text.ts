@@ -33,12 +33,13 @@ type Structured = { synced?: unknown; offset?: unknown; line?: StructuredLine[] 
 export function fromNavidrome(list: Structured[] | undefined): Lyrics | null {
   if (!Array.isArray(list) || list.length === 0) return null;
   const chosen = list.find((entry) => entry.synced === true) ?? list[0];
-  const offset = typeof chosen.offset === "number" ? chosen.offset : 0;
+  const offset = typeof chosen.offset === "number" && Number.isFinite(chosen.offset) ? chosen.offset : 0;
   const lines = (chosen.line ?? []).flatMap((line): LyricLine[] => {
     const text = typeof line.value === "string" ? line.value.trim() : "";
     if (chosen.synced !== true) return [{ text }];
     if (typeof line.start !== "number") return [];
-    return [{ at: Math.max(0, (line.start + offset) / 1000), text }];
+    // OpenSubsonic offset: positive means lyrics appear sooner, negative means later.
+    return [{ at: Math.max(0, (line.start - offset) / 1000), text }];
   });
   if (lines.every((line) => line.text === "")) return null;
   return { synced: chosen.synced === true, lines: lines.slice(0, MOST_LINES), source: "navidrome" };

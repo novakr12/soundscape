@@ -1,7 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { resolveTrackId } from "@/lib/aliases";
 import { sendNowPlayingToLastfm } from "@/lib/lastfm-scrobble";
-import { getListening, publishListening, setListening, type TrackRef } from "@/lib/live";
+import { publishListening, setListening, type TrackRef } from "@/lib/live";
 import { getNavidrome, isSongId } from "@/lib/navidrome";
 import { getSong } from "@/lib/navidrome-library";
 import { sql } from "@/lib/postgres";
@@ -9,12 +9,25 @@ import { relayNowPlaying } from "@/lib/relay";
 import { sessionOrTokenUser } from "@/lib/token-auth";
 
 async function knownTrack(trackId: string) {
-  const [row] = await sql`
-    SELECT t.title, a.name AS artist, t.cover, t.duration_ms
+  let [row] = await sql`
+    SELECT t.id, t.title, a.name AS artist, t.cover, t.duration_ms
     FROM tracks t JOIN artists a ON a.id = t.artist_id
     WHERE t.id = ${trackId}`;
+  if (!row) {
+    [row] = await sql`
+      SELECT t.id, t.title, a.name AS artist, t.cover, t.duration_ms
+      FROM track_aliases x
+      JOIN tracks t ON t.id = x.track_id
+      JOIN artists a ON a.id = t.artist_id
+      WHERE x.alias = ${trackId}`;
+  }
   if (!row) return null;
-  const track: TrackRef = { trackId, title: row.title, artist: row.artist, ...(row.cover ? { cover: row.cover } : {}) };
+  const track: TrackRef = {
+    trackId: row.id as string,
+    title: row.title,
+    artist: row.artist,
+    ...(row.cover ? { cover: row.cover } : {}),
+  };
   return { track, durationMs: (row.duration_ms as number | null) ?? undefined };
 }
 
@@ -40,7 +53,6 @@ export async function POST(request: Request) {
 
   const found = (await knownTrack(trackId)) ?? (songId ? await navidromeTrack(userId, songId) : null);
   if (!found) return NextResponse.json({ error: `Unknown track: ${trackId}` }, { status: 404 });
-  if ((await getListening(userId))?.source === "jellyfin") return NextResponse.json({ status: "ok" });
 
   const { track, durationMs } = found;
   await setListening(userId, track, durationMs);

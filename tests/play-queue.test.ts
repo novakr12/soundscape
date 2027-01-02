@@ -370,6 +370,33 @@ describe("song length", () => {
       [245, undefined, undefined],
     );
   });
+
+  it("drops party tracks from a saved queue without discarding the rest", () => {
+    const saved = restoreQueue({
+      tracks: [
+        { trackId: "t1", title: "One", artist: "A", songId: "party~Abc_def-1234~s1" },
+        { trackId: "t2", title: "Two", artist: "A", songId: "s2" },
+        { trackId: "t3", title: "Three", artist: "A" },
+      ],
+      order: [0, 1, 2],
+      position: 2,
+      time: 42,
+    });
+    assert.deepEqual(
+      saved?.tracks.map((track) => track.trackId),
+      ["t2", "t3"],
+    );
+    assert.deepEqual(saved?.order, [0, 1]);
+    assert.equal(saved?.position, 1);
+    assert.equal(saved?.time, 42);
+
+    const onlyParty = restoreQueue({
+      tracks: [{ trackId: "t1", title: "One", artist: "A", songId: "party~Abc_def-1234~s1" }],
+      order: [0],
+      position: 0,
+    });
+    assert.equal(onlyParty, null);
+  });
 });
 
 describe("lockScreenPosition", () => {

@@ -22,13 +22,14 @@ describe("lyrics", () => {
     ]);
   });
 
-  it("takes synced lyrics from Navidrome when it has them", () => {
+  it("takes synced lyrics from Navidrome and applies offset per OpenSubsonic spec", () => {
     const lyrics = fromNavidrome([
       { synced: false, line: [{ value: "plain" }] },
       {
         synced: true,
         offset: 500,
         line: [
+          { start: 200, value: "Clamped" },
           { start: 1000, value: "One" },
           { start: 3000, value: "Two" },
         ],
@@ -37,11 +38,20 @@ describe("lyrics", () => {
     assert.deepEqual(lyrics, {
       synced: true,
       lines: [
-        { at: 1.5, text: "One" },
-        { at: 3.5, text: "Two" },
+        { at: 0, text: "Clamped" },
+        { at: 0.5, text: "One" },
+        { at: 2.5, text: "Two" },
       ],
       source: "navidrome",
     });
+    const delayed = fromNavidrome([
+      {
+        synced: true,
+        offset: -500,
+        line: [{ start: 1000, value: "Later" }],
+      },
+    ]);
+    assert.deepEqual(delayed?.lines, [{ at: 1.5, text: "Later" }]);
     assert.deepEqual(fromNavidrome([{ synced: false, line: [{ value: "Just words" }] }])?.lines, [
       { text: "Just words" },
     ]);

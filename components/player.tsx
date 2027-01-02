@@ -26,7 +26,7 @@ import { type PartyControls, useParty } from "./listening-party";
 import { PlayerBar } from "./player-bar";
 import { type PlayerKeyHandlers, usePlayerKeys } from "./player-keys";
 import { PlayerOverlays } from "./player-overlays";
-import { announceNowPlaying, countPlay } from "./player-requests";
+import { announceNowPlaying, countPlay, sendWaitingPlays } from "./player-requests";
 import type { Sleep } from "./sleep-timer";
 import { useAudioDeck } from "./use-audio-deck";
 import { useMediaSession } from "./use-media-session";
@@ -56,6 +56,7 @@ type PlayerContextValue = Actions & {
 
 const RESTART_AFTER_SECONDS = 3;
 const ANNOUNCE_AGAIN_AFTER_MS = 60_000;
+const SEND_WAITING_PLAYS_EVERY_MS = 60_000;
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 const PlayerActionsContext = createContext<Actions | null>(null);
@@ -282,6 +283,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
       start(track, true, from ?? lost.current?.at ?? 0, from === undefined && lost.current !== null);
       return;
     }
+    if (audio.ended) listenAfresh();
     if (from !== undefined) audio.currentTime = from;
     audio.play().catch(noteBlocked);
   }
@@ -398,6 +400,18 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     triggerRestore();
   }, [triggerRestore]);
 
+  useEffect(() => {
+    if (!username) return;
+    const send = () => sendWaitingPlays(username);
+    send();
+    const timer = setInterval(send, SEND_WAITING_PLAYS_EVERY_MS);
+    window.addEventListener("online", send);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", send);
+    };
+  }, [username]);
+
   function announce() {
     const audio = audioRef.current;
     const track = tracksRef.current[orderRef.current[positionRef.current]];
@@ -491,7 +505,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     const track = currentTrack();
     if (!track) return;
     state.counted = true;
-    countPlay(track)
+    countPlay(track, username)
       .then((saved) => {
         if (saved?.trackId && track.newSong) markSaved(track, saved.trackId, saved.artist);
       })
@@ -582,6 +596,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     queueHere(list, nextUp);
   }
 
+  const partyGuest = party.party?.role === "guest";
   const { radio, stopRadio, startRadio, refill } = useRadio({
     tracksRef,
     orderRef,
@@ -592,6 +607,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
     repeat,
     autoplayOption: options.autoplay,
     hasAwayDevice: away.current.device !== null,
+    partyGuest,
     playAll,
     onResetShuffle: () => setShuffle(false),
     arrange,
@@ -599,7 +615,7 @@ export function PlayerProvider({ children, username }: { children: React.ReactNo
   });
   stopRadioRef.current = stopRadio;
 
-  const keepGoing = options.autoplay || radio !== null;
+  const keepGoing = !partyGuest && (options.autoplay || radio !== null);
   useEffect(() => {
     if (nativeId) tellNative({ do: "autoplay", on: keepGoing });
   }, [nativeId, keepGoing, tellNative]);

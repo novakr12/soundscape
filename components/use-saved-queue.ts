@@ -38,9 +38,9 @@ export function takeSavedQueue() {
   try {
     const saved = restoreQueue(JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "null"));
     if (!saved) return null;
-    const savedTime = Number(localStorage.getItem(TIME_KEY));
+    const savedTime = saved.activeDropped ? 0 : Number(localStorage.getItem(TIME_KEY));
     const time = Number.isFinite(savedTime) && savedTime > 0 ? savedTime : saved.time;
-    const resume = sessionStorage.getItem(RESUME_KEY) === "1";
+    const resume = !saved.activeDropped && sessionStorage.getItem(RESUME_KEY) === "1";
     sessionStorage.removeItem(RESUME_KEY);
     return { ...saved, time, resume };
   } catch {

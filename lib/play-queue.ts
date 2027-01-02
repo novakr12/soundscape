@@ -135,7 +135,7 @@ export function shuffledPart(length: number, chosen: number, longest = LONGEST_Q
   return { picked, order: startingWith(picked.indexOf(chosen), shuffleAll(picked.length, random)) };
 }
 
-export type SavedQueue<T> = { tracks: T[]; order: number[]; position: number; time: number };
+export type SavedQueue<T> = { tracks: T[]; order: number[]; position: number; time: number; activeDropped?: true };
 
 const LONGEST_SONG_SECONDS = 24 * 60 * 60;
 
@@ -150,8 +150,8 @@ function savedDuration(value: unknown) {
     : undefined;
 }
 
-const ALBUM_HREF = /^\/(album\/[^/?#]+(\?[^#]+)?|music\?(album|q)=[^#]+)$/;
-const ARTIST_HREF = /^\/(artist\/[^/?#]+(\?name=[^#]+)?|music\?(artist|q)=[^#]+)$/;
+export const ALBUM_HREF = /^\/(album\/[^/?#]+(\?[^#]+)?|music\?(album|q)=[^#]+)$/;
+export const ARTIST_HREF = /^\/(artist\/[^/?#]+(\?name=[^#]+)?|music\?(artist|q)=[^#]+)$/;
 
 function isTrack(value: unknown): value is PlayerTrack {
   if (typeof value !== "object" || value === null) return false;
@@ -171,22 +171,50 @@ function isTrack(value: unknown): value is PlayerTrack {
   );
 }
 
+function isPartyTrack(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const songId = (value as Record<string, unknown>).songId;
+  return typeof songId === "string" && songId.startsWith("party~");
+}
+
 export function restoreQueue(raw: unknown): SavedQueue<PlayerTrack> | null {
   if (typeof raw !== "object" || raw === null) return null;
   const saved = raw as Record<string, unknown>;
   if (!Array.isArray(saved.tracks) || !Array.isArray(saved.order)) return null;
-  const tracks = saved.tracks.slice(0, LONGEST_QUEUE);
-  if (tracks.length === 0 || !tracks.every(isTrack)) return null;
+  const rawTracks = saved.tracks.slice(0, LONGEST_QUEUE);
+  if (rawTracks.length === 0) return null;
+  const tracks: PlayerTrack[] = [];
+  const indexMap = new Map<number, number>();
+  for (let i = 0; i < rawTracks.length; i++) {
+    const item = rawTracks[i];
+    if (isPartyTrack(item)) continue;
+    if (!isTrack(item)) return null;
+    indexMap.set(i, tracks.length);
+    tracks.push(item);
+  }
+  if (tracks.length === 0) return null;
+  const rawPosition = Number.isInteger(saved.position) ? (saved.position as number) : 0;
   const seen = new Set<number>();
-  const order = saved.order.filter(
-    (index): index is number =>
-      Number.isInteger(index) && index >= 0 && index < tracks.length && !seen.has(index) && Boolean(seen.add(index)),
-  );
+  const order: number[] = [];
+  let keptBeforePosition = 0;
+  let activeDropped = false;
+  for (let i = 0; i < saved.order.length; i++) {
+    const original = saved.order[i];
+    if (!Number.isInteger(original)) continue;
+    const mapped = indexMap.get(original as number);
+    if (mapped === undefined) {
+      if (i === rawPosition) activeDropped = true;
+      continue;
+    }
+    if (seen.has(mapped)) continue;
+    seen.add(mapped);
+    if (i < rawPosition) keptBeforePosition++;
+    order.push(mapped);
+  }
   if (order.length === 0) return null;
-  const position = Number.isInteger(saved.position)
-    ? Math.min(Math.max(saved.position as number, 0), order.length - 1)
-    : 0;
-  const time = typeof saved.time === "number" && Number.isFinite(saved.time) && saved.time > 0 ? saved.time : 0;
+  const position = Math.min(Math.max(keptBeforePosition, 0), order.length - 1);
+  const time =
+    !activeDropped && typeof saved.time === "number" && Number.isFinite(saved.time) && saved.time > 0 ? saved.time : 0;
   return {
     tracks: tracks.map(
       ({ trackId, title, artist, cover, songId, newSong, album, albumHref, artistHref, gain, duration }) => {
@@ -210,6 +238,7 @@ export function restoreQueue(raw: unknown): SavedQueue<PlayerTrack> | null {
     order,
     position,
     time,
+    ...(activeDropped ? { activeDropped } : {}),
   };
 }
 

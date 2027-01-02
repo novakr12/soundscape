@@ -11,6 +11,7 @@ export default function LyricsPanel({
   time,
   playing,
   audio,
+  full,
   onSeek,
   onClose,
 }: {
@@ -18,10 +19,11 @@ export default function LyricsPanel({
   time: () => number;
   playing?: boolean;
   audio?: RefObject<HTMLAudioElement | null>;
+  full?: boolean;
   onSeek: (seconds: number) => void;
   onClose: () => void;
 }) {
-  const answer = useLyrics({ track, time, playing, audio });
+  const answer = useLyrics({ track, time, playing, audio, full });
   const { lyrics } = answer;
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);

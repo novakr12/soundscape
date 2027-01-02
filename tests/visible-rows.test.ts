@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { measuredHeight, visibleRows } from "../lib/visible-rows";
+import { drawnRows, measuredHeight, visibleRows } from "../lib/visible-rows";
 
 describe("only the rows near the screen are drawn", () => {
   it("draws the top of a list that starts on screen", () => {
@@ -26,6 +26,12 @@ describe("only the rows near the screen are drawn", () => {
       start: 0,
       end: 0,
     });
+  });
+
+  it("draws every row of a short list, whatever the list before it showed", () => {
+    assert.deepEqual(drawnRows({ start: 0, end: 5 }, 25, 30), { start: 0, end: 25 });
+    assert.deepEqual(drawnRows({ start: 150, end: 200 }, 12, 30), { start: 0, end: 12 });
+    assert.deepEqual(drawnRows({ start: 150, end: 200 }, 180, 30), { start: 150, end: 180 });
   });
 
   it("learns the row height from the rows it drew, ignoring tiny changes", () => {

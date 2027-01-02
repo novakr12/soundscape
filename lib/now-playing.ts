@@ -10,7 +10,7 @@ export async function nowPlaying(username: string): Promise<NowPlaying> {
   if (!(await userExists(username))) return { state: "missing" };
   if (await isPrivate(username)) return { state: "private" };
   const listening = await getListening(username);
-  if (listening) {
+  if (listening && !listening.pausedAt) {
     return {
       state: "now",
       title: listening.title,

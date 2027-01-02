@@ -35,6 +35,7 @@ type NowPlayingTheaterProps = {
   playing?: boolean;
   time: () => number;
   audio?: RefObject<HTMLAudioElement | null>;
+  full?: boolean;
   onSeek: (seconds: number) => void;
   onClose: () => void;
   showLyrics: boolean;
@@ -55,6 +56,7 @@ export default function NowPlayingTheater({
   playing,
   time,
   audio,
+  full,
   onSeek,
   onClose,
   showLyrics,
@@ -85,6 +87,7 @@ export default function NowPlayingTheater({
     time,
     playing,
     audio,
+    full,
     enabled: open && showLyrics,
   });
 

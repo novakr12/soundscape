@@ -250,6 +250,7 @@ export default function Finder({ username, admin }: { username: string | null; a
               ...remoteTrack({ ...track, albumHref: fallbackHref }),
               ...(track.cover ? { cover: track.cover } : {}),
               ...(track.duration != null ? { duration: track.duration } : {}),
+              ...(track.gain ? { gain: track.gain } : {}),
             }));
           if (!stillWanted()) return;
           if (tracks.length === 0) {
