@@ -1,7 +1,7 @@
 import type { TransactionSql } from "postgres";
 import { linkAlbums } from "./albums";
 import { resolveTracks } from "./aliases";
-import { songArtist, songTitle } from "./catalog";
+import { artistIdFor, mainArtist, songArtist, songTitle, validMbid } from "./catalog";
 import { deleteValues, keys } from "./kv";
 import { sql } from "./postgres";
 
@@ -49,8 +49,20 @@ export type NewTrack = {
   durationMs?: number | null;
 };
 
+export function pickArtistName(artistId: string, candidate: string, existing?: string): string {
+  const clean = songArtist(candidate);
+  if (existing && artistIdFor(existing) === artistId) return existing;
+  if (artistIdFor(clean) === artistId) return clean;
+  const primary = mainArtist(clean);
+  if (artistIdFor(primary) === artistId) return primary;
+  return existing ?? primary;
+}
+
 export async function saveTracks(tracks: NewTrack[], db: typeof sql | TransactionSql = sql) {
-  const artists = new Map(tracks.map((track) => [track.artistId, track.artist]));
+  const artists = new Map<string, string>();
+  for (const track of tracks) {
+    artists.set(track.artistId, pickArtistName(track.artistId, track.artist, artists.get(track.artistId)));
+  }
   const newArtists = await db`
     INSERT INTO artists (id, name)
     SELECT * FROM unnest(${[...artists.keys()]}::text[], ${[...artists.values()]}::text[])
@@ -62,7 +74,7 @@ export async function saveTracks(tracks: NewTrack[], db: typeof sql | Transactio
       ${tracks.map((track) => track.trackId)}::text[],
       ${tracks.map((track) => track.title)}::text[],
       ${tracks.map((track) => track.artistId)}::text[],
-      ${tracks.map((track) => track.mbid ?? null)}::text[],
+      ${tracks.map((track) => validMbid(track.mbid) ?? null)}::text[],
       ${tracks.map((track) => (track.durationMs == null ? null : (validDurationMs(track.durationMs) ?? null)))}::int[]
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -72,7 +84,7 @@ export async function saveTracks(tracks: NewTrack[], db: typeof sql | Transactio
   return newArtists.length + saved.filter((row) => row.created).length;
 }
 
-function isValid(listen: Listen, now: Date) {
+export function isValidListen(listen: Listen, now = new Date()) {
   return (
     listen.artist.trim() !== "" &&
     listen.title.trim() !== "" &&
@@ -86,7 +98,7 @@ export async function importListens(userId: string, listens: Listen[], tx?: Tran
   const now = new Date();
   const valid = listens
     .map((listen) => ({ ...listen, artist: listen.artist.slice(0, MAX_TEXT), title: listen.title.slice(0, MAX_TEXT) }))
-    .filter((listen) => isValid(listen, now));
+    .filter((listen) => isValidListen(listen, now));
   const skipped = listens.length - valid.length;
   if (valid.length === 0) return { imported: 0, skipped, catalogNodesCreated: 0 };
 
@@ -95,12 +107,15 @@ export async function importListens(userId: string, listens: Listen[], tx?: Tran
   for (const [i, l] of valid.entries()) {
     const { trackId, artistId } = resolved[i];
     const seen = uniqueTracks.get(trackId);
+    const artist = pickArtistName(artistId, l.artist, seen?.artist);
+    const keepSeenTitle =
+      seen !== undefined && artistIdFor(seen.artist) === artistId && artistIdFor(songArtist(l.artist)) !== artistId;
     uniqueTracks.set(trackId, {
       trackId,
-      title: songTitle(l.title),
+      title: keepSeenTitle ? seen.title : songTitle(l.title),
       artistId,
-      artist: songArtist(l.artist),
-      mbid: seen?.mbid ?? l.mbid ?? null,
+      artist,
+      mbid: seen?.mbid ?? validMbid(l.mbid) ?? null,
       durationMs: seen?.durationMs ?? validDurationMs(l.durationMs) ?? null,
     });
   }

@@ -41,7 +41,12 @@ export async function deletePlays(userId: string, plays: PlayKey[]): Promise<num
 }
 
 export async function deleteAllPlays(userId: string): Promise<number> {
+  const genKey = keys.historyGeneration(userId);
   const count = await sql.begin(async (transaction) => {
+    await transaction`SELECT pg_advisory_xact_lock(hashtext(${`history:${userId}`}))`;
+    await transaction`
+      INSERT INTO kv (key, value, expires_at) VALUES (${genKey}, '1', NULL)
+      ON CONFLICT (key) DO UPDATE SET value = to_jsonb((kv.value #>> '{}')::int + 1), expires_at = NULL`;
     await transaction`DELETE FROM user_track_plays WHERE user_id = ${userId}`;
     const result = await transaction`DELETE FROM plays WHERE user_id = ${userId}`;
     await transaction`DELETE FROM import_state WHERE user_id = ${userId}`;

@@ -14,6 +14,7 @@ const user = testUser();
 const NEWEST = 1_700_000_000;
 const savedUrl = process.env.LISTENBRAINZ_API_URL;
 let total = 0;
+let customListens: { listened_at: number; track_metadata: { artist_name: string; track_name: string } }[] | null = null;
 let failAfter = Infinity;
 let pages = 0;
 let server: Server;
@@ -31,10 +32,13 @@ before(async () => {
       return response.end();
     }
     const maxTs = Number(params.get("max_ts") ?? Infinity);
-    const listens = Array.from({ length: total }, (_, i) => ({
-      listened_at: NEWEST - i * 100,
-      track_metadata: { artist_name: user.artist, track_name: `Song ${i % 3}` },
-    })).filter((listen) => listen.listened_at < maxTs);
+    const source =
+      customListens ??
+      Array.from({ length: total }, (_, i) => ({
+        listened_at: NEWEST - i * 100,
+        track_metadata: { artist_name: user.artist, track_name: `Song ${i % 3}` },
+      }));
+    const listens = source.filter((listen) => listen.listened_at < maxTs);
     response.end(JSON.stringify({ payload: { listens: listens.slice(0, Number(params.get("count"))) } }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -44,6 +48,7 @@ before(async () => {
 
 beforeEach(async () => {
   await deleteAllPlays(user.userId);
+  customListens = null;
   failAfter = Infinity;
   pages = 0;
 });
@@ -73,12 +78,56 @@ describe("importing from ListenBrainz", () => {
   it("brings in the whole history and only then remembers how far it got", async () => {
     total = 6500;
     const run = await startListenBrainzImport(user.userId, "ana");
-    assert.deepEqual([run.done, run.imported], [false, 5000]);
+    assert.deepEqual([run.done, run.imported, run.skipped], [false, 4996, 0]);
     assert.equal(await getImportState(user.userId), null);
     await assert.rejects(startListenBrainzImport(user.userId, "ana"), /already running/);
     await finishListenBrainzImport(user.userId, run);
     assert.equal(await counted(), 6500);
     assert.equal((await getImportState(user.userId))?.listenedUpTo.getTime(), NEWEST * 1000);
+  });
+
+  it("keeps listens that share a boundary timestamp across pages and handles >1000 listens in one second", async () => {
+    const boundaryTs = NEWEST - 200_000;
+    customListens = [
+      ...Array.from({ length: 999 }, (_, i) => ({
+        listened_at: NEWEST - i * 100,
+        track_metadata: { artist_name: user.artist, track_name: `Song ${i % 3}` },
+      })),
+      { listened_at: boundaryTs, track_metadata: { artist_name: user.artist, track_name: "Boundary First" } },
+      { listened_at: boundaryTs, track_metadata: { artist_name: user.artist, track_name: "Boundary Second" } },
+      { listened_at: boundaryTs - 100, track_metadata: { artist_name: user.artist, track_name: "After Boundary" } },
+    ];
+    const run = await startListenBrainzImport(user.userId, "ana");
+    await finishListenBrainzImport(user.userId, run);
+    assert.equal(run.done, true);
+    assert.equal(await counted(), 1002);
+    const boundaryRows = await sql`
+      SELECT t.title FROM plays p JOIN tracks t ON t.id = p.track_id
+      WHERE p.user_id = ${user.userId} AND p.played_at = ${new Date(boundaryTs * 1000)}
+      ORDER BY t.title`;
+    assert.deepEqual(
+      boundaryRows.map((row) => row.title),
+      ["Boundary First", "Boundary Second"],
+    );
+
+    await deleteAllPlays(user.userId);
+    const crowdedTs = NEWEST - 500_000;
+    customListens = [
+      ...Array.from({ length: 1005 }, (_, i) => ({
+        listened_at: crowdedTs,
+        track_metadata: { artist_name: user.artist, track_name: `Crowded ${i}` },
+      })),
+      { listened_at: crowdedTs - 100, track_metadata: { artist_name: user.artist, track_name: "Older Survivor" } },
+    ];
+    pages = 0;
+    const crowded = await startListenBrainzImport(user.userId, "ana");
+    await finishListenBrainzImport(user.userId, crowded);
+    assert.equal(crowded.done, true);
+    assert.ok(pages <= 4);
+    const [older] = await sql`
+      SELECT 1 FROM plays p JOIN tracks t ON t.id = p.track_id
+      WHERE p.user_id = ${user.userId} AND t.title = 'Older Survivor'`;
+    assert.ok(older);
   });
 
   it("starts over without doubles after it stopped halfway", async () => {
@@ -100,7 +149,8 @@ describe("importing from ListenBrainz", () => {
     const seen: number[] = [];
     await deleteValues(`import:lock:${user.userId}`);
     total = 4999;
-    await startListenBrainzImport(user.userId, "ana");
+    const run = await startListenBrainzImport(user.userId, "ana");
+    await finishListenBrainzImport(user.userId, run);
     const migrated = sql.begin(async (transaction) => {
       const migrate = async () => {
         await transaction.unsafe(migration);

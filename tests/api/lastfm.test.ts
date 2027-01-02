@@ -9,6 +9,8 @@ import { importListens } from "../../lib/imports";
 import { deleteValues, getValue, keys, setValue } from "../../lib/kv";
 import { getLastfmProgress, getLastfmState, runLastfmImport, startLastfmImport } from "../../lib/lastfm";
 import { ImportError } from "../../lib/listenbrainz";
+import { deleteAllPlays } from "../../lib/play-edits";
+import { sql } from "../../lib/postgres";
 import { monthBucket } from "../../lib/time";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
@@ -24,10 +26,11 @@ const scrobbles = [
 ];
 const requests: URLSearchParams[] = [];
 let busyOnce = false;
+let beforeAnswer: (() => Promise<void>) | null = null;
 let server: Server;
 
 function fakeLastfm() {
-  return createServer((request, response) => {
+  return createServer(async (request, response) => {
     const params = new URL(request.url ?? "", "http://localhost").searchParams;
     requests.push(params);
     if (params.get("api_key") !== "test-key")
@@ -38,6 +41,7 @@ function fakeLastfm() {
       busyOnce = false;
       return response.end(JSON.stringify({ error: 29, message: "Rate limit exceeded" }));
     }
+    await beforeAnswer?.();
     const from = Number(params.get("from") ?? 0);
     const to = Number(params.get("to") ?? Infinity);
     const page = Number(params.get("page"));
@@ -137,9 +141,55 @@ describe("Last.fm import", () => {
 
   it("says when an import stopped without finishing", async () => {
     const value = await getValue<object>(keys.lastfmProgress(user.userId));
-    await setValue(keys.lastfmProgress(user.userId), { ...value, done: false });
-    const stalled = await getLastfmProgress(user.userId, Date.now() + 4 * 60_000);
+    await setValue(keys.lastfmProgress(user.userId), { ...value, done: false, updatedAt: Date.now() - 4 * 60_000 });
+    const stalled = await getLastfmProgress(user.userId);
     assert.equal(stalled?.done, true);
     assert.match(stalled?.error ?? "", /continue where it left off/);
+
+    await setValue(keys.importLock(user.userId), true, 600);
+    await assert.rejects(startLastfmImport(user.userId, "scrobbler"), /already running/);
+    assert.equal(await getValue(keys.importLock(user.userId)), true);
+
+    await setValue(keys.importLock(user.userId), true, -1);
+    const restarted = await startLastfmImport(user.userId, "scrobbler");
+    assert.equal(restarted.progress.done, true);
+    assert.equal(await getValue(keys.importLock(user.userId)), null);
+  });
+
+  it("keeps a slow import marked as running, also when it has to go back a page", async () => {
+    scrobbles.push({ title: "Seven", at: base + 3600 });
+    const run = await startLastfmImport(user.userId, "scrobbler");
+    const lockKey = keys.importLock(user.userId);
+    const seen: boolean[] = [];
+    beforeAnswer = async () => {
+      const [lock] =
+        await sql`SELECT expires_at > now() + interval '2 minutes' AS fresh FROM kv WHERE key = ${lockKey}`;
+      seen.push(lock.fresh && (await getLastfmProgress(user.userId))?.done === false);
+      await setValue(lockKey, true, 1);
+      const value = await getValue<object>(keys.lastfmProgress(user.userId));
+      await setValue(keys.lastfmProgress(user.userId), { ...value, updatedAt: 0 });
+      if (seen.length === 1) {
+        for (const n of [1, 2]) scrobbles.push({ title: `Late ${n}`, at: base + 3600 + n * 600 });
+      }
+    };
+    try {
+      await setValue(lockKey, true, 1);
+      const progress = await runLastfmImport(user.userId, run);
+      assert.deepEqual([progress.error, progress.imported], [undefined, 3]);
+      assert.deepEqual(seen, [true, true, true]);
+    } finally {
+      beforeAnswer = null;
+    }
+  });
+
+  it("stops an in-progress import cleanly when the user deletes their history", async () => {
+    await deleteAllPlays(user.userId);
+    const run = await startLastfmImport(user.userId, "scrobbler");
+    await deleteAllPlays(user.userId);
+    const progress = await runLastfmImport(user.userId, run);
+    assert.equal(progress.done, true);
+    assert.equal(progress.imported, 0);
+    assert.equal(await getLastfmState(user.userId), null);
+    assert.deepEqual(await titles(), []);
   });
 });

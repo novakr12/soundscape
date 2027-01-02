@@ -73,9 +73,11 @@ async function call(params: Record<string, string>, method: "GET" | "POST" = "PO
             body,
             timeoutMs: 10_000,
           });
-    const answer = (await response.json().catch(() => null)) as Answer | null;
-    if (answer) return answer;
-    return { error: response.status >= 500 ? 16 : 0 };
+    const parsed = await response.json().catch(() => null);
+    const answer = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Answer) : null;
+    if (!answer) return null;
+    if (answer.error === undefined && (response.status === 429 || response.status >= 500)) return null;
+    return answer;
   } catch {
     return null;
   }

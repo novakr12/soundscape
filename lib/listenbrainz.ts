@@ -1,3 +1,4 @@
+import type { TransactionSql } from "postgres";
 import { linkAlbums, trackNumber } from "./albums";
 import { resolveTracks } from "./aliases";
 import { withoutKnownPlays } from "./dedupe";
@@ -34,16 +35,57 @@ export type ListenBrainzRun = ImportResult & {
   sinceTs: number;
   newest?: Date;
   maxTs?: number;
+  boundarySeen?: Map<string, number>;
   done: boolean;
+  generation?: number;
 };
 
 export class ImportError extends Error {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function boundaryKey(listen: ListenBrainzListen) {
+  return `${listen.listened_at}\0${listen.track_metadata.artist_name ?? ""}\0${listen.track_metadata.track_name ?? ""}`;
+}
+
+function boundaryCounts(page: ListenBrainzListen[], timestamp: number): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const listen of page) {
+    if (listen.listened_at !== timestamp) continue;
+    const key = boundaryKey(listen);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function stripBoundarySeen(page: ListenBrainzListen[], seen?: Map<string, number>): ListenBrainzListen[] {
+  if (!seen || seen.size === 0) return page;
+  return page.filter((listen) => {
+    const key = boundaryKey(listen);
+    const remaining = seen.get(key) ?? 0;
+    if (remaining <= 0) return true;
+    if (remaining === 1) seen.delete(key);
+    else seen.set(key, remaining - 1);
+    return false;
+  });
+}
+
+// ListenBrainz max_ts is strictly exclusive, so step to oldest + 1 to avoid
+// skipping listens sharing the boundary second; step to oldest if the whole
+// page sits on one second so pagination always makes progress.
+export function nextMaxTs(page: { listened_at: number }[], currentMaxTs?: number): number | undefined {
+  const oldest = page.at(-1)?.listened_at;
+  if (oldest === undefined) return undefined;
+  const overlap = oldest + 1;
+  if (page[0].listened_at === oldest || (currentMaxTs !== undefined && overlap >= currentMaxTs)) {
+    return oldest;
+  }
+  return overlap;
+}
+
 async function fetchPage(listenBrainzUser: string, maxTs?: number): Promise<ListenBrainzListen[]> {
   const query = new URLSearchParams({ count: String(PAGE_SIZE) });
-  if (maxTs) query.set("max_ts", String(maxTs));
+  if (maxTs !== undefined) query.set("max_ts", String(maxTs));
   const url = `${api()}/user/${encodeURIComponent(listenBrainzUser)}/listens?${query}`;
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -69,17 +111,19 @@ export async function albumsFromListenBrainz(listenBrainzUser: string): Promise<
   let listens = 0;
   let linked = 0;
   let maxTs: number | undefined;
+  let boundarySeen: Map<string, number> | undefined;
   for (;;) {
     const page = await fetchPage(listenBrainzUser, maxTs);
-    listens += page.length;
+    const unseen = stripBoundarySeen(page, boundarySeen);
+    listens += unseen.length;
     const resolved = await resolveTracks(
-      page.map((listen) => ({
+      unseen.map((listen) => ({
         artist: listen.track_metadata.artist_name ?? "",
         title: listen.track_metadata.track_name ?? "",
       })),
     );
     linked += await linkAlbums(
-      page.flatMap((listen, i) =>
+      unseen.flatMap((listen, i) =>
         listen.track_metadata.release_name
           ? [
               {
@@ -92,7 +136,11 @@ export async function albumsFromListenBrainz(listenBrainzUser: string): Promise<
       ),
     );
     if (page.length < PAGE_SIZE) return { listens, linked };
-    maxTs = page[page.length - 1].listened_at;
+    const oldest = page[page.length - 1].listened_at;
+    const next = nextMaxTs(page, maxTs);
+    if (next === undefined || next <= 0) return { listens, linked };
+    boundarySeen = next === oldest + 1 ? boundaryCounts(page, oldest) : undefined;
+    maxTs = next;
   }
 }
 
@@ -109,12 +157,23 @@ export async function getImportState(userId: string): Promise<ImportState | null
     : null;
 }
 
-async function saveImportState(userId: string, listenBrainzUser: string, upTo: Date, importedAt: Date) {
-  await sql`
+async function saveImportState(
+  userId: string,
+  listenBrainzUser: string,
+  upTo: Date,
+  importedAt: Date,
+  db: typeof sql | TransactionSql = sql,
+) {
+  await db`
     INSERT INTO import_state (user_id, source, external_user, listened_up_to, imported_at)
     VALUES (${userId}, ${SOURCE}, ${listenBrainzUser}, ${upTo}, ${importedAt})
     ON CONFLICT (user_id, source) DO UPDATE SET external_user = excluded.external_user,
       listened_up_to = excluded.listened_up_to, imported_at = excluded.imported_at`;
+}
+
+async function historyGenerationOf(userId: string, db: typeof sql | TransactionSql = sql): Promise<number> {
+  const [row] = await db`SELECT value FROM kv WHERE key = ${keys.historyGeneration(userId)}`;
+  return row ? Number(row.value) : 0;
 }
 
 function toListens(listens: ListenBrainzListen[]): Listen[] {
@@ -130,21 +189,44 @@ function toListens(listens: ListenBrainzListen[]): Listen[] {
 }
 
 async function importPages(userId: string, run: ListenBrainzRun, pages = Infinity) {
+  const generation = run.generation ?? 0;
   for (let i = 0; i < pages && !run.done; i++) {
+    if ((await historyGenerationOf(userId)) !== generation) {
+      run.done = true;
+      return;
+    }
     const page = await fetchPage(run.listenBrainzUser, run.maxTs);
-    const newer = page.filter((listen) => listen.listened_at > run.sinceTs);
+    const unseen = stripBoundarySeen(page, run.boundarySeen);
+    const newer = unseen.filter((listen) => listen.listened_at > run.sinceTs);
     const listens = toListens(newer);
     const fresh = await withoutKnownPlays(userId, listens);
-    const result = await importListens(userId, fresh);
-    run.imported += result.imported;
-    run.skipped += listens.length - fresh.length + result.skipped;
-    run.catalogNodesCreated += result.catalogNodesCreated;
-    run.newest ??= listens[0]?.playedAt;
-    run.maxTs = page.at(-1)?.listened_at;
-    run.done = page.length < PAGE_SIZE || newer.length < page.length;
+    const nextNewest = run.newest ?? listens[0]?.playedAt;
+    const oldest = page.at(-1)?.listened_at;
+    const next = nextMaxTs(page, run.maxTs);
+    const hitSince = oldest !== undefined && oldest <= run.sinceTs;
+    const isLast = page.length < PAGE_SIZE || hitSince || next === undefined || next <= 0;
+    const committed = await sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${`history:${userId}`}))`;
+      if ((await historyGenerationOf(userId, tx)) !== generation) return null;
+      const result = await importListens(userId, fresh, tx);
+      if (isLast && nextNewest) await saveImportState(userId, run.listenBrainzUser, nextNewest, new Date(), tx);
+      return result;
+    });
+    if (!committed) {
+      run.done = true;
+      return;
+    }
+    await deleteValues(keys.listeningRecord(userId));
+    run.imported += committed.imported;
+    run.skipped += listens.length - fresh.length + committed.skipped;
+    run.catalogNodesCreated += committed.catalogNodesCreated;
+    run.newest = nextNewest;
+    run.boundarySeen =
+      !isLast && oldest !== undefined && next === oldest + 1 ? boundaryCounts(page, oldest) : undefined;
+    run.maxTs = next;
+    run.done = isLast;
     await extendValue(keys.importLock(userId), LOCK_SECONDS);
   }
-  if (run.done && run.newest) await saveImportState(userId, run.listenBrainzUser, run.newest, new Date());
 }
 
 export async function startListenBrainzImport(userId: string, listenBrainzUser: string): Promise<ListenBrainzRun> {
@@ -154,7 +236,7 @@ export async function startListenBrainzImport(userId: string, listenBrainzUser: 
 
   let running = false;
   try {
-    const state = await getImportState(userId);
+    const [state, generation] = await Promise.all([getImportState(userId), historyGenerationOf(userId)]);
     const known = state?.externalUser.toLowerCase() === listenBrainzUser.toLowerCase();
     const run: ListenBrainzRun = {
       listenBrainzUser,
@@ -163,6 +245,7 @@ export async function startListenBrainzImport(userId: string, listenBrainzUser: 
       imported: 0,
       skipped: 0,
       catalogNodesCreated: 0,
+      generation,
     };
     await importPages(userId, run, PAGES_BEFORE_ANSWER);
     running = !run.done;

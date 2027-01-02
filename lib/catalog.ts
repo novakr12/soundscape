@@ -112,6 +112,8 @@ export function albumIdFor(artist: string, album: string) {
 
 const MAIN_ARTIST_SPLIT = /\s*(?:,|&|;|\/|•|·|×|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i;
 export const SONG_ID = /^[A-Za-z0-9_:-]{1,64}$/;
+export const PLAYLIST_ID = /^[A-Za-z0-9_:=-]{1,256}$/;
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function artistParts(artist: string) {
   return songArtist(artist)
@@ -126,6 +128,16 @@ export function mainArtist(artist: string) {
 
 export function isSongId(id: string) {
   return SONG_ID.test(id);
+}
+
+export function isPlaylistId(id: string) {
+  return PLAYLIST_ID.test(id);
+}
+
+export function validMbid(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return MBID.test(trimmed) ? trimmed.toLowerCase() : undefined;
 }
 
 export function trackIdFor(artist: string, title: string) {

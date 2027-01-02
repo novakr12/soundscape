@@ -1,3 +1,4 @@
+import type { TransactionSql } from "postgres";
 import { withoutKnownPlays } from "./dedupe";
 import { request } from "./http";
 import { importListens, type Listen } from "./imports";
@@ -11,10 +12,11 @@ const requestGapMs = () => Number(process.env.LASTFM_REQUEST_GAP_MS ?? 250);
 
 const SOURCE = "lastfm";
 const PAGE_SIZE = 200;
-const LOCK_SECONDS = 10 * 60;
-const PROGRESS_SECONDS = 24 * 60 * 60;
 const STALLED_MS = 3 * 60 * 1000;
+const LOCK_SECONDS = STALLED_MS / 1000;
+const PROGRESS_SECONDS = 24 * 60 * 60;
 const RETRIES = 4;
+const MAX_REWINDS = 50;
 
 const RETRY_LATER = new Set([8, 11, 16, 29]);
 const BAD_KEY = new Set([10, 26]);
@@ -110,12 +112,17 @@ export async function getLastfmState(userId: string): Promise<LastfmState | null
   return row ? { lastfmUser: row.external_user, listenedUpTo: row.listened_up_to } : null;
 }
 
-async function saveState(userId: string, lastfmUser: string, upTo: Date) {
-  await sql`
+async function saveState(userId: string, lastfmUser: string, upTo: Date, db: typeof sql | TransactionSql = sql) {
+  await db`
     INSERT INTO import_state (user_id, source, external_user, listened_up_to)
     VALUES (${userId}, ${SOURCE}, ${lastfmUser}, ${upTo})
     ON CONFLICT (user_id, source) DO UPDATE SET external_user = excluded.external_user,
       listened_up_to = excluded.listened_up_to, imported_at = now()`;
+}
+
+async function historyGenerationOf(userId: string, db: typeof sql | TransactionSql = sql): Promise<number> {
+  const [row] = await db`SELECT value FROM kv WHERE key = ${keys.historyGeneration(userId)}`;
+  return row ? Number(row.value) : 0;
 }
 
 async function saveProgress(userId: string, progress: LastfmProgress) {
@@ -132,7 +139,7 @@ export async function getLastfmProgress(userId: string, now = Date.now()): Promi
   return progress;
 }
 
-export type LastfmRun = { progress: LastfmProgress; from?: number; to: number };
+export type LastfmRun = { progress: LastfmProgress; from?: number; to: number; generation?: number };
 
 export async function startLastfmImport(userId: string, lastfmUser: string, now = new Date()): Promise<LastfmRun> {
   if (!lastfmConfigured()) throw new ImportError("Last.fm import isn't set up. Add LASTFM_API_KEY to .env");
@@ -141,6 +148,7 @@ export async function startLastfmImport(userId: string, lastfmUser: string, now 
   }
 
   try {
+    const generation = await historyGenerationOf(userId);
     const state = await getLastfmState(userId);
     const from =
       state?.lastfmUser.toLowerCase() === lastfmUser.toLowerCase()
@@ -160,30 +168,63 @@ export async function startLastfmImport(userId: string, lastfmUser: string, now 
     };
     await saveProgress(userId, progress);
     if (progress.done) await deleteValues(keys.importLock(userId));
-    return { progress, from, to };
+    return { progress, from, to, generation };
   } catch (error) {
     await deleteValues(keys.importLock(userId));
     throw error;
   }
 }
 
-export async function runLastfmImport(userId: string, { progress, from, to }: LastfmRun) {
+export async function runLastfmImport(userId: string, { progress, from, to, generation = 0 }: LastfmRun) {
+  let cancelled = false;
   try {
+    let lastTotal = progress.total;
+    let rewinds = 0;
     for (let page = progress.pages; page >= 1; page--) {
-      const { tracks } = await fetchPage(progress.lastfmUser, page, from, to);
-      const listens = toListens(tracks);
-      const fresh = await withoutKnownPlays(userId, listens);
-      const result = await importListens(userId, fresh);
-      progress.imported += result.imported;
-      progress.skipped += listens.length - fresh.length + result.skipped;
-      progress.pagesDone++;
-      const newest = Math.max(...listens.map((listen) => listen.playedAt.getTime()));
-      if (Number.isFinite(newest)) await saveState(userId, progress.lastfmUser, new Date(newest));
       await saveProgress(userId, progress);
       await extendValue(keys.importLock(userId), LOCK_SECONDS);
+      if ((await historyGenerationOf(userId)) !== generation) {
+        cancelled = true;
+        break;
+      }
+      const fetched = await fetchPage(progress.lastfmUser, page, from, to);
+      if (fetched.total > lastTotal) {
+        const shiftPages = Math.ceil((fetched.total - lastTotal) / PAGE_SIZE);
+        const rewindTo = Math.min(fetched.pages, page + shiftPages);
+        lastTotal = fetched.total;
+        progress.total = fetched.total;
+        progress.pages = Math.max(progress.pages, fetched.pages);
+        if (rewindTo > page && rewinds < MAX_REWINDS) {
+          rewinds++;
+          page = rewindTo + 1;
+          await sleep(requestGapMs());
+          continue;
+        }
+      }
+      const listens = toListens(fetched.tracks);
+      const fresh = await withoutKnownPlays(userId, listens);
+      const newest = Math.max(...listens.map((listen) => listen.playedAt.getTime()));
+      const committed = await sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${`history:${userId}`}))`;
+        if ((await historyGenerationOf(userId, tx)) !== generation) return null;
+        const result = await importListens(userId, fresh, tx);
+        if (Number.isFinite(newest)) await saveState(userId, progress.lastfmUser, new Date(newest), tx);
+        return result;
+      });
+      if (!committed) {
+        cancelled = true;
+        break;
+      }
+      await deleteValues(keys.listeningRecord(userId));
+      progress.imported += committed.imported;
+      progress.skipped += listens.length - fresh.length + committed.skipped;
+      progress.pagesDone = Math.min(progress.pages, Math.max(progress.pagesDone + 1, progress.pages - page + 1));
       await sleep(requestGapMs());
     }
     progress.done = true;
+    if (cancelled) {
+      progress.error = "Import stopped because listening history was deleted.";
+    }
   } catch (error) {
     progress.done = true;
     progress.error =

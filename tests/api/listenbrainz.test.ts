@@ -227,4 +227,29 @@ describe("POST /1/submit-listens", () => {
     assert.equal(response.status, 400);
     assert.equal(await listenCount("From The Future"), 0);
   });
+
+  it("ignores malformed recording_mbid on submit-listens and keeps valid listens in mixed import batches", async () => {
+    const at = Math.floor(Date.now() / 1000) - 900;
+    const response = await submit({
+      listen_type: "import",
+      payload: [
+        {
+          listened_at: at,
+          track_metadata: {
+            artist_name: artist,
+            track_name: "Malformed Mbid Track",
+            additional_info: { recording_mbid: "not-a-valid-uuid" },
+          },
+        },
+        {
+          listened_at: at + 1,
+          track_metadata: { artist_name: "   ", track_name: "Missing Artist" },
+        },
+      ],
+    });
+    assert.equal(response.status, 200);
+    assert.equal(await listenCount("Malformed Mbid Track"), 1);
+    const [row] = await sql`SELECT mbid FROM tracks WHERE title = 'Malformed Mbid Track'`;
+    assert.equal(row.mbid, null);
+  });
 });

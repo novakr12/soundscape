@@ -1,15 +1,15 @@
 import { after, NextResponse } from "next/server";
 import { trackNumber } from "@/lib/albums";
 import { resolveTrackId, resolveTracks } from "@/lib/aliases";
-import { songArtist, songTitle } from "@/lib/catalog";
+import { songArtist, songTitle, validMbid } from "@/lib/catalog";
 import { findMissingCovers } from "@/lib/covers";
 import { importOnce } from "@/lib/dedupe";
 import { findTrackDetails } from "@/lib/deezer";
 import { recordError } from "@/lib/errors";
-import { durationMsOf, type Listen, MAX_TEXT } from "@/lib/imports";
+import { durationMsOf, isValidListen, type Listen, MAX_TEXT } from "@/lib/imports";
 import { scrobbleToLastfm, sendNowPlayingToLastfm } from "@/lib/lastfm-scrobble";
 import { addListeningDetails, getListening, publishListening, publishPlay, setListening } from "@/lib/live";
-import { relaySubmission } from "@/lib/relay";
+import { relaySubmission, sanitizeRelayedListen } from "@/lib/relay";
 import { cleanText } from "@/lib/text";
 import { userForAuthorization } from "@/lib/tokens";
 
@@ -84,10 +84,7 @@ export async function POST(request: Request) {
     artist: cleanText(String(listen.track_metadata?.artist_name ?? ""), MAX_TEXT),
     title: cleanText(String(listen.track_metadata?.track_name ?? ""), MAX_TEXT),
     playedAt: listen.listened_at ? new Date(listen.listened_at * 1000) : new Date(),
-    mbid:
-      typeof listen.track_metadata?.additional_info?.recording_mbid === "string"
-        ? listen.track_metadata.additional_info.recording_mbid
-        : undefined,
+    mbid: validMbid(listen.track_metadata?.additional_info?.recording_mbid),
     durationMs: durationMsOf(listen.track_metadata?.additional_info),
     album:
       typeof listen.track_metadata?.release_name === "string"
@@ -105,9 +102,13 @@ export async function POST(request: Request) {
       ? NextResponse.json({ status: "ok" })
       : error(400, "No valid listens in payload.");
   }
+  const nowDate = new Date();
   const isFresh = new Set(fresh);
+  const relayPayload = payload.flatMap((entry, i) =>
+    isFresh.has(listens[i]) && isValidListen(listens[i], nowDate) ? [sanitizeRelayedListen(entry)] : [],
+  );
   after(() => findMissingCovers(userId, result.catalogNodesCreated > 0));
-  after(() => relaySubmission(userId, { ...body, payload: payload.filter((_, i) => isFresh.has(listens[i])) }));
+  if (relayPayload.length > 0) after(() => relaySubmission(userId, { ...body, payload: relayPayload }));
   const forLastfm = listens.filter((listen, i) => {
     const client = payload[i].track_metadata?.additional_info?.submission_client;
     return isFresh.has(listen) && (listenType === "single" || OWN_APPS.has(client ?? ""));

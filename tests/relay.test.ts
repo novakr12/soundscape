@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readRelayToken } from "../lib/relay";
+import { readRelayToken, sanitizeRelayedListen, sanitizeSubmission } from "../lib/relay";
 import { encrypt } from "../lib/servers";
 
 process.env.AUTH_SECRET ??= "test-only-secret";
@@ -27,5 +27,36 @@ describe("readRelayToken", () => {
     } finally {
       process.env.AUTH_SECRET = previous;
     }
+  });
+});
+
+describe("sanitizeSubmission", () => {
+  it("strips invalid non-UUID recording_mbid values while keeping valid UUIDs", () => {
+    const valid = "11111111-2222-3333-4444-555555555555";
+    const cleaned = sanitizeSubmission({
+      listen_type: "import",
+      payload: [
+        {
+          listened_at: 1000,
+          track_metadata: {
+            artist_name: "Band",
+            track_name: "Bad Mbid",
+            additional_info: { recording_mbid: "not-a-uuid", media_player: "foo" },
+          },
+        },
+        {
+          listened_at: 1001,
+          track_metadata: {
+            artist_name: "Band",
+            track_name: "Good Mbid",
+            additional_info: { recording_mbid: valid.toUpperCase() },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(cleaned.payload?.[0].track_metadata?.additional_info, { media_player: "foo" });
+    assert.deepEqual(cleaned.payload?.[1].track_metadata?.additional_info, { recording_mbid: valid });
+    const untouched = { listened_at: 1002, track_metadata: { artist_name: "A", track_name: "B" } };
+    assert.equal(sanitizeRelayedListen(untouched), untouched);
   });
 });

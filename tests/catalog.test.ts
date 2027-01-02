@@ -4,11 +4,13 @@ import {
   artistIdFor,
   artistParts,
   baseTitleWithoutSubtitle,
+  isPlaylistId,
   isSongId,
   mainArtist,
   songArtist,
   songTitle,
   trackIdFor,
+  validMbid,
 } from "../lib/catalog";
 import { shuffled } from "../lib/shuffle";
 
@@ -163,6 +165,30 @@ describe("mainArtist and isSongId", () => {
     assert.equal(isSongId("../secret"), false);
     assert.equal(isSongId("a/b"), false);
     assert.equal(isSongId("a".repeat(65)), false);
+  });
+
+  it("accepts Gonic base64url playlist IDs with padding and longer paths without loosening song IDs", () => {
+    const gonicId = Buffer.from("1/my-very-long-playlist-directory-name/chill-evening-favorites-2026.m3u").toString(
+      "base64url",
+    );
+    const padded = `${gonicId}=`;
+    assert.equal(isSongId(padded), false);
+    assert.equal(isPlaylistId(padded), true);
+    assert.equal(isPlaylistId("MS9wbGF5bGlzdC5tM3U="), true);
+    assert.equal(isPlaylistId("pl:45"), true);
+    assert.equal(isPlaylistId("a".repeat(256)), true);
+    assert.equal(isPlaylistId("a".repeat(257)), false);
+    assert.equal(isPlaylistId("../escape"), false);
+    assert.equal(isPlaylistId(""), false);
+  });
+
+  it("validates MusicBrainz UUIDs strictly", () => {
+    assert.equal(validMbid("11111111-2222-3333-4444-555555555555"), "11111111-2222-3333-4444-555555555555");
+    assert.equal(validMbid("  ABCDEF01-2345-6789-ABCD-EF0123456789  "), "abcdef01-2345-6789-abcd-ef0123456789");
+    assert.equal(validMbid(""), undefined);
+    assert.equal(validMbid("not-a-uuid"), undefined);
+    assert.equal(validMbid("11111111-2222-3333-4444-55555555555z"), undefined);
+    assert.equal(validMbid(null), undefined);
   });
 });
 

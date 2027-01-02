@@ -25,7 +25,7 @@ const SECRET = "test-shared-secret";
 const KEY = "test-api-key";
 type Call = Record<string, string>;
 const calls: Call[] = [];
-let mode: "ok" | "down" | "busy" | "revoked" | "bad" = "ok";
+let mode: "ok" | "down" | "busy" | "revoked" | "bad" | "html429" | "html403" | "html200" | "json429" = "ok";
 let server: Server;
 let saved: Record<string, string | undefined> = {};
 
@@ -61,6 +61,24 @@ function fakeLastfm() {
     if (mode === "down") {
       response.statusCode = 503;
       return response.end("<html>down</html>");
+    }
+    if (mode === "html429") {
+      response.statusCode = 429;
+      response.setHeader("content-type", "text/html");
+      return response.end("<html>Too Many Requests</html>");
+    }
+    if (mode === "html403") {
+      response.statusCode = 403;
+      response.setHeader("content-type", "text/html");
+      return response.end("<html>Forbidden</html>");
+    }
+    if (mode === "html200") {
+      response.statusCode = 200;
+      response.setHeader("content-type", "text/html");
+      return response.end("<html>Proxy page</html>");
+    }
+    if (mode === "json429") {
+      return reply({ message: "Rate limited" }, 429);
     }
     if (mode === "busy") return reply({ error: 11, message: "Service Offline" });
     if (mode === "revoked") return reply({ error: 9, message: "Invalid session key" }, 403);
@@ -198,6 +216,22 @@ describe("Scrobbling to Last.fm", () => {
     await sendAllLastfmQueues();
     assert.equal(scrobbles().length, 1);
     assert.deepEqual([scrobbles()[0]["track[0]"], scrobbles()[0]["track[1]"]], ["Teardrop", "Angel"]);
+    assert.equal(await waitingForLastfm(user.userId), 0);
+  });
+
+  it("keeps plays when Last.fm or a proxy answers with non-JSON or 429 errors", async () => {
+    for (const transient of ["html429", "html403", "html200", "json429"] as const) {
+      mode = transient;
+      await scrobbleToLastfm(user.userId, [
+        { artist: "Boards of Canada", title: `Track ${transient}`, playedAt: minutesAgo(1) },
+      ]);
+    }
+    assert.equal(await waitingForLastfm(user.userId), 4);
+
+    mode = "ok";
+    calls.length = 0;
+    await sendAllLastfmQueues();
+    assert.equal(scrobbles().length, 1);
     assert.equal(await waitingForLastfm(user.userId), 0);
   });
 
