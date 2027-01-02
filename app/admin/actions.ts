@@ -89,12 +89,6 @@ export type UnmatchedNavidromeResult = {
   items?: UnmatchedNavidromeItem[];
 };
 
-export type RetryUnmatchedNavidromeResult = {
-  error?: string;
-  cleared?: number;
-  updated?: number;
-};
-
 const UNMATCHED_NAVIDROME_LIMIT = 40;
 
 /** Tracks Navidrome has already been asked about, but that still show no Navidrome cover. */
@@ -125,22 +119,6 @@ export async function findUnmatchedNavidromeAction(): Promise<UnmatchedNavidrome
     artist: row.artist as string,
   }));
   return { total, items };
-}
-
-export async function retryUnmatchedNavidromeAction(): Promise<RetryUnmatchedNavidromeResult> {
-  if (!(await allowed())) return { error: "Only admins can do this." };
-  const cleared = await sql`
-    UPDATE tracks SET navidrome_checked_at = NULL
-    WHERE navidrome_checked_at IS NOT NULL AND navidrome_cover IS NULL
-      AND (cover IS NULL OR cover NOT LIKE '/api/cover/%')
-    RETURNING id`;
-  const users = await sql`SELECT user_id FROM navidrome_settings ORDER BY user_id`;
-  let updated = 0;
-  for (const row of users) {
-    updated += await fillCoversFromNavidrome(row.user_id as string, 5000, Date.now(), { replaceExternal: true });
-  }
-  revalidatePath("/", "layout");
-  return { cleared: cleared.length, updated };
 }
 
 export type LibraryEditResult = { error?: string; path?: string };

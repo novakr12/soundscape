@@ -87,7 +87,7 @@ export async function checkNewReleases(now = new Date(), only?: string[]) {
       const [saved] = await sql`
         INSERT INTO new_releases (mbid, artist_id, title, kind, released)
         VALUES (${release.mbid}, ${artist.id}, ${release.title}, ${release.kind}, ${release.released})
-        ON CONFLICT (mbid) DO NOTHING
+        ON CONFLICT (mbid, artist_id) DO NOTHING
         RETURNING mbid`;
       if (!saved) continue;
       found++;
@@ -104,14 +104,23 @@ export async function checkNewReleases(now = new Date(), only?: string[]) {
 export async function newReleasesFor(userId: string, limit = 12): Promise<NewRelease[]> {
   const rows = await sql`
     WITH mine AS (
-      SELECT t.artist_id FROM user_track_plays p JOIN tracks t ON t.id = p.track_id
+      SELECT t.artist_id, sum(p.plays) AS plays
+      FROM user_track_plays p JOIN tracks t ON t.id = p.track_id
       WHERE p.user_id = ${userId}
-      GROUP BY t.artist_id ORDER BY sum(p.plays) DESC LIMIT ${TOP_ARTISTS}
+      GROUP BY t.artist_id
+      ORDER BY plays DESC
+      LIMIT ${TOP_ARTISTS}
+    ),
+    matched AS (
+      SELECT DISTINCT ON (r.mbid)
+        r.mbid, r.title, r.kind, r.released, a.id AS artist_id, a.name
+      FROM new_releases r JOIN mine m ON m.artist_id = r.artist_id JOIN artists a ON a.id = r.artist_id
+      WHERE r.released > now() - make_interval(days => ${SHOWN_FOR_DAYS})
+      ORDER BY r.mbid, m.plays DESC, a.id
     )
-    SELECT r.mbid, r.title, r.kind, to_char(r.released, 'YYYY-MM-DD') AS released, a.id AS artist_id, a.name
-    FROM new_releases r JOIN mine m ON m.artist_id = r.artist_id JOIN artists a ON a.id = r.artist_id
-    WHERE r.released > now() - make_interval(days => ${SHOWN_FOR_DAYS})
-    ORDER BY r.released DESC, r.title
+    SELECT mbid, title, kind, to_char(released, 'YYYY-MM-DD') AS released, artist_id, name
+    FROM matched
+    ORDER BY released DESC, title
     LIMIT ${limit}`;
   return rows.map((row) => ({
     mbid: row.mbid,

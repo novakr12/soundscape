@@ -3,8 +3,14 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
-import { trackIdFor } from "../../lib/catalog";
-import { coverUrl, fillCoversFromNavidrome, forgetNavidromeCovers, getCover } from "../../lib/covers";
+import { artistIdFor, trackIdFor } from "../../lib/catalog";
+import {
+  coverUrl,
+  fillCoversAfterConnect,
+  fillCoversFromNavidrome,
+  forgetNavidromeCovers,
+  getCover,
+} from "../../lib/covers";
 import { matchMissingTracks } from "../../lib/deezer";
 import { importListens } from "../../lib/imports";
 import { fetchCoverArt, getNavidrome, NavidromeBusy, saveNavidrome } from "../../lib/navidrome";
@@ -21,6 +27,7 @@ const missing = trackIdFor(user.artist, "Not In Library");
 const deezer = trackIdFor(user.artist, "On Deezer");
 const requests: string[] = [];
 const sizes: (string | null)[] = [];
+let coverArt = "mf-1";
 const trouble = { failNext: 0, delayMs: 0, now: 0, most: 0 };
 let server: Server;
 let url: string;
@@ -43,7 +50,7 @@ function fakeNavidrome() {
     if (method === "search3") {
       const query = (params.get("query") ?? "").toLowerCase();
       const song = query.includes("rare")
-        ? [{ id: "song-1", title: "Rare Song (Remastered)", artist: user.artist, coverArt: "mf-1" }]
+        ? [{ id: "song-1", title: "Rare Song (Remastered)", artist: user.artist, coverArt }]
         : [];
       return ok({ searchResult3: { song } });
     }
@@ -112,6 +119,20 @@ describe("covers from Navidrome", () => {
     requests.length = 0;
     assert.equal(await fillCoversFromNavidrome(user.userId), 0);
     assert.deepEqual(requests, []);
+  });
+
+  it("goes on with the songs checked longest ago when it can't look at all of them", async () => {
+    await sql`UPDATE tracks SET navidrome_checked_at = NULL WHERE id = ANY(${[missing, deezer]})`;
+    const asked = async (now: number) => {
+      await fillCoversFromNavidrome(user.userId, 1, now, { replaceExternal: true });
+      const rows = await sql`SELECT id FROM tracks WHERE navidrome_checked_at = ${new Date(now)}`;
+      return rows.map((row) => row.id as string);
+    };
+    const now = Date.now();
+    const [first] = await asked(now - 2000);
+    const [second] = await asked(now - 1000);
+    assert.deepEqual([first, second].sort(), [missing, deezer].sort());
+    assert.deepEqual(await asked(now), [first]);
   });
 
   it("serves the cover through Soundscape and keeps a copy", async () => {
@@ -229,6 +250,53 @@ describe("covers from Navidrome", () => {
     trouble.failNext = 2;
     await assert.rejects(fetchCoverArt(navidrome, "mf-99"), NavidromeBusy);
     trouble.failNext = 0;
+  });
+
+  it("asks a changed server for every cover again, and Deezer for those it doesn't have", async () => {
+    const artistId = artistIdFor(user.artist);
+    await sql`
+      INSERT INTO tracks (id, title, artist_id, deezer_missing)
+      SELECT ${artistId} || '-rare-song-take-' || n, 'Rare Song', ${artistId}, true
+      FROM generate_series(1, 520) n`;
+    await sql`
+      INSERT INTO plays (id, user_id, track_id, played_at)
+      SELECT gen_random_uuid(), ${user.userId}, id, now() FROM tracks WHERE id LIKE ${`${artistId}-rare-song-take-%`}`;
+    await sql`
+      UPDATE tracks SET cover = '/api/cover/' || id, navidrome_cover = 'mf-old', navidrome_user = ${user.userId}
+      WHERE artist_id = ${artistId}`;
+    await sql`
+      UPDATE tracks SET deezer_id = NULL, deezer_missing = false WHERE id = ${missing}`;
+    const api = createServer((_request, response) => {
+      const album = { cover_medium: "https://deezer.example/again.jpg" };
+      const song = { id: 8, title: "Not In Library", duration: 200, artist: { name: user.artist }, album };
+      response.end(JSON.stringify({ data: [song] }));
+    });
+    await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
+    const before = process.env.DEEZER_API_URL;
+    process.env.DEEZER_API_URL = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    coverArt = "mf-2";
+    try {
+      const { changed } = await saveNavidrome(user.userId, url.replace("127.0.0.1", "localhost"), "dj", "secret");
+      assert.equal(changed, true);
+      await forgetNavidromeCovers(user.userId);
+      await fillCoversAfterConnect(user.userId, changed);
+      const rows = await sql`
+        SELECT navidrome_cover, count(*)::int AS songs FROM tracks WHERE artist_id = ${artistId}
+        GROUP BY navidrome_cover ORDER BY navidrome_cover`;
+      assert.deepEqual(
+        rows.map((row) => [row.navidrome_cover, row.songs]),
+        [
+          ["mf-2", 521],
+          [null, 2],
+        ],
+      );
+      assert.equal(await cover(missing), "https://deezer.example/again.jpg");
+    } finally {
+      coverArt = "mf-1";
+      if (before === undefined) delete process.env.DEEZER_API_URL;
+      else process.env.DEEZER_API_URL = before;
+      api.close();
+    }
   });
 
   it("forgets the covers when Navidrome is disconnected", async () => {

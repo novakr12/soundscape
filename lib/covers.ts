@@ -146,7 +146,7 @@ export function publicCover(
 
 export async function fillCoversFromNavidrome(
   userId: string,
-  limit = 50,
+  limit: number | null = 50,
   now = Date.now(),
   options: { replaceExternal?: boolean } = {},
 ) {
@@ -159,7 +159,7 @@ export async function fillCoversFromNavidrome(
         SELECT t.id, t.title, a.name AS artist, t.navidrome_cover
         FROM user_track_plays p JOIN tracks t ON t.id = p.track_id JOIN artists a ON a.id = t.artist_id
         WHERE p.user_id = ${userId} AND (t.cover IS NULL OR t.cover NOT LIKE '/api/cover/%')
-        ORDER BY t.id
+        ORDER BY t.navidrome_checked_at NULLS FIRST, t.id
         LIMIT ${limit}`
     : await sql`
         SELECT t.id, t.title, a.name AS artist, t.navidrome_cover
@@ -193,6 +193,8 @@ export async function fillCoversFromNavidrome(
       if (error instanceof NavidromeError) break;
       throw error;
     }
+    const current = await getNavidrome(userId);
+    if (current?.url !== server.url || current.username !== server.username) break;
     if (song?.coverArt) {
       await sql`
         UPDATE tracks SET cover = ${coverUrl(trackId)}, navidrome_cover = ${song.coverArt}, navidrome_user = ${userId},
@@ -280,6 +282,13 @@ export async function refillCovers(userId?: string) {
   }
 }
 
+export async function fillCoversAfterConnect(userId: string, serverChanged: boolean) {
+  await fillCoversFromNavidrome(userId, 500, Date.now(), { replaceExternal: true });
+  if (!serverChanged) return;
+  await fillCoversFromNavidrome(userId, null);
+  await refillCovers(userId);
+}
+
 export async function getCover(trackId: string): Promise<Cover | null> {
   const cover = await findCover(trackId);
   return cover === "busy" ? null : cover;
@@ -323,7 +332,7 @@ export async function findCover(trackId: string, size = FULL_COVER): Promise<Cov
 
 export async function forgetNavidromeCovers(userId: string) {
   const rows = await sql`
-    UPDATE tracks SET cover = NULL, navidrome_cover = NULL, navidrome_user = NULL
+    UPDATE tracks SET cover = NULL, navidrome_cover = NULL, navidrome_user = NULL, navidrome_checked_at = NULL
     WHERE navidrome_user = ${userId}
     RETURNING id`;
   const cacheKeys = rows.flatMap((row) => coverCacheKeys(row.id as string));

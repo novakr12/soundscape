@@ -109,7 +109,9 @@ const visible = sql`(n.other_user IS NULL OR n.kind IN ('follow', 'party') OR NO
 export async function unreadCount(userId: string): Promise<number> {
   const [row] = await sql`
     SELECT count(*) AS unread FROM notifications n
-    WHERE n.user_id = ${userId} AND n.read_at IS NULL AND ${visible}`;
+    WHERE n.user_id = ${userId} AND n.read_at IS NULL
+      AND n.created_at >= now() - make_interval(days => ${KEEP_DAYS})
+      AND ${visible}`;
   return Number(row.unread);
 }
 
@@ -117,7 +119,9 @@ export async function listNotifications(userId: string, limit = PAGE_SIZE): Prom
   const rows = await sql`
     SELECT n.id, n.kind, n.other_user, n.count, n.created_at, n.read_at, n.detail
     FROM notifications n
-    WHERE n.user_id = ${userId} AND ${visible}
+    WHERE n.user_id = ${userId}
+      AND n.created_at >= now() - make_interval(days => ${KEEP_DAYS})
+      AND ${visible}
     ORDER BY n.created_at DESC, n.id DESC
     LIMIT ${limit}`;
   return rows.map((row) => ({
@@ -192,19 +196,37 @@ export async function checkLeaderboardPasses(userIds?: string[], now = new Date(
     const rows = await ranking([userId, ...following], from, to);
     const mine = rows.find((row) => row.userId === userId)?.plays ?? 0;
     const above = rows.filter((row) => row.userId !== userId && row.plays > mine).map((row) => row.userId);
-    const before = await getValue<{ week: string; above: string[] }>(keys.leaderboardAbove(userId));
+    const before = await getValue<{ week: string; above: string[]; following?: string[] }>(
+      keys.leaderboardAbove(userId),
+    );
     if (before?.week === week && mine > 0) {
-      for (const other of above.filter((id) => !before.above.includes(id))) {
+      const beforeAbove = new Set(before.above);
+      const compared = before.following ? new Set(before.following) : null;
+      for (const other of above) {
+        if (beforeAbove.has(other)) continue;
+        if (compared && !compared.has(other)) continue;
         if (await add({ userId, kind: "passed", otherUser: other, dedupe: `passed:${week}:${other}` })) sent++;
       }
     }
-    await setValue(keys.leaderboardAbove(userId), { week, above }, 8 * 24 * 60 * 60);
+    await setValue(keys.leaderboardAbove(userId), { week, above, following }, 8 * 24 * 60 * 60);
   }
   return { checked: users.length, found: sent };
 }
 
 export async function removeOldNotifications(now = new Date()) {
-  await sql`DELETE FROM notifications WHERE created_at < ${new Date(now.getTime() - KEEP_DAYS * 86_400_000)}`;
+  const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000);
+  await sql`
+    DELETE FROM notifications n
+    WHERE n.created_at < ${cutoff}
+      AND NOT (
+        n.kind = 'milestone'
+        AND n.id = (
+          SELECT m.id FROM notifications m
+          WHERE m.user_id = n.user_id AND m.kind = 'milestone'
+          ORDER BY m.count DESC NULLS LAST, m.id DESC
+          LIMIT 1
+        )
+      )`;
 }
 
 async function checkNotifications() {

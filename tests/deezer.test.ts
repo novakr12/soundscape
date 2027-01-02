@@ -103,6 +103,19 @@ describe("findDeezerTrack", () => {
     assert.deepEqual(queriesSent(fetchMock), ["Artist Prodigal Son"]);
   });
 
+  for (const title of ["Left Behind", "Lift Me Up", "Drift Away", "Ft Worth Blues"]) {
+    it(`keeps "${title}" whole and picks it over a similar title`, async () => {
+      const fetchMock = deezerReturns({
+        [`Artist ${title}`]: [
+          { id: 12, title: `${title.split(" ")[0]} Outside`, artist: "Artist" },
+          { id: 13, title, artist: "Artist" },
+        ],
+      });
+      assert.equal((await findDeezerTrack("Artist", title))?.deezerId, 13);
+      assert.deepEqual(queriesSent(fetchMock), [`Artist ${title}`]);
+    });
+  }
+
   for (const title of [
     "Bohemian Rhapsody - Remastered 2011",
     "Bohemian Rhapsody (Remastered 2011)",

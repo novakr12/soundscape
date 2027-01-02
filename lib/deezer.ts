@@ -60,7 +60,7 @@ export function normalize(text: string) {
 }
 
 function withoutFeatures(title: string) {
-  return title.replace(/\s*[([]?\s*(?:feat\.?|ft\.?|featuring|prod\.?|produced by)\s.*$/i, "");
+  return title.replace(/\s*[([]?\s*(?<=[^\p{L}\p{N}])(?:feat\.?|ft\.?|featuring|prod\.?|produced by)\s.*$/iu, "");
 }
 
 export function mainTitle(title: string) {
@@ -161,10 +161,10 @@ export async function findDeezerArtist(name: string): Promise<ArtistPhoto | null
   return null;
 }
 
-export async function deezerRelatedArtists(name: string, limit = 20): Promise<string[]> {
+export async function deezerRelatedArtistsResult(name: string, limit = 20): Promise<{ names: string[]; ok: boolean }> {
   const key = artistIdFor(name);
   const kept = relatedSeen.get(key);
-  if (kept && Date.now() - kept.at < RELATED_KEPT_MS) return kept.names;
+  if (kept && Date.now() - kept.at < RELATED_KEPT_MS) return { names: kept.names, ok: true };
   try {
     const [row] = await sql`SELECT deezer_artist_id FROM artists WHERE id = ${key}`;
     const deezerId = (row?.deezer_artist_id as number | null) ?? (await findDeezerArtist(name))?.deezerArtistId;
@@ -174,10 +174,14 @@ export async function deezerRelatedArtists(name: string, limit = 20): Promise<st
         )
       : [];
     rememberRelated(key, names);
-    return names;
+    return { names, ok: true };
   } catch {
-    return [];
+    return { names: [], ok: false };
   }
+}
+
+export async function deezerRelatedArtists(name: string, limit = 20): Promise<string[]> {
+  return (await deezerRelatedArtistsResult(name, limit)).names;
 }
 
 export type AlbumTracklist = { deezerAlbumId: number; tracks: { title: string; number: number; disc: number }[] };

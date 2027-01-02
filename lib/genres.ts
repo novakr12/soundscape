@@ -1,4 +1,4 @@
-import { fold } from "./catalog";
+import { fold, validMbid } from "./catalog";
 import { musicBrainz, Unreachable } from "./coverartarchive";
 import { every } from "./jobs";
 import { sql } from "./postgres";
@@ -27,7 +27,11 @@ export function pickGenres(genres: Genre[]): string[] {
 }
 
 async function artistFromRecordings(name: string, recordings: string[]): Promise<string | null> {
-  for (const mbid of recordings.slice(0, RECORDINGS_TRIED)) {
+  const valid = recordings.flatMap((id) => {
+    const mbid = validMbid(id);
+    return mbid ? [mbid] : [];
+  });
+  for (const mbid of valid.slice(0, RECORDINGS_TRIED)) {
     const recording = await musicBrainz<{ "artist-credit"?: Credit[] }>(`/recording/${mbid}`, {
       inc: "artist-credits",
     });

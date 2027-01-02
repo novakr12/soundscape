@@ -3,15 +3,18 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { getArtist } from "../../lib/artists";
-import { artistIdFor } from "../../lib/catalog";
+import { artistIdFor, trackIdFor } from "../../lib/catalog";
 import { fillGenres, pickGenres } from "../../lib/genres";
 import { importListens } from "../../lib/imports";
+import { sql } from "../../lib/postgres";
 import { localDay } from "../../lib/time";
 import { getViewpoint } from "../../lib/viewpoint";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
 const user = testUser();
-const [a, b, c] = [user.artist, `${user.artist} Two`, `${user.artist} Three`];
+const [a, b, c, d] = [user.artist, `${user.artist} Two`, `${user.artist} Three`, `${user.artist} Four`];
+const REC_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const REC_BAD_400 = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 const genre = (name: string) => `t${user.run}-${name}`;
 const requests: string[] = [];
 let down = false;
@@ -26,8 +29,12 @@ function fakeMusicBrainz() {
       return response.end("{}");
     }
     const send = (body: unknown) => response.end(JSON.stringify(body));
-    if (url.pathname === "/ws/2/recording/rec-a")
+    if (url.pathname === `/ws/2/recording/${REC_A}`)
       return send({ "artist-credit": [{ artist: { id: "mb-a", name: a } }] });
+    if (url.pathname === `/ws/2/recording/${REC_BAD_400}`) {
+      response.statusCode = 400;
+      return response.end(JSON.stringify({ error: "Invalid mbid." }));
+    }
     if (url.pathname === "/ws/2/artist/mb-a") {
       return send({
         genres: [
@@ -72,9 +79,9 @@ before(async () => {
   await createTestUser(user.userId);
   const playedAt = new Date(Date.now() - 3_600_000);
   await importListens(user.userId, [
-    { artist: a, title: "Song", mbid: "rec-a", playedAt },
-    { artist: a, title: "Song", mbid: "rec-a", playedAt: new Date(playedAt.getTime() + 300_000) },
-    { artist: a, title: "Song", mbid: "rec-a", playedAt: new Date(playedAt.getTime() + 600_000) },
+    { artist: a, title: "Song", mbid: REC_A, playedAt },
+    { artist: a, title: "Song", mbid: REC_A, playedAt: new Date(playedAt.getTime() + 300_000) },
+    { artist: a, title: "Song", mbid: REC_A, playedAt: new Date(playedAt.getTime() + 600_000) },
     { artist: b, title: "Tune", playedAt },
     { artist: c, title: "Mystery", playedAt },
   ]);
@@ -82,7 +89,7 @@ before(async () => {
 
 after(async () => {
   server.close();
-  for (const artist of [a, b, c]) await removeTestUser({ ...user, artist });
+  for (const artist of [a, b, c, d]) await removeTestUser({ ...user, artist });
   await closeConnections();
 });
 
@@ -133,5 +140,24 @@ describe("genres", () => {
       { name: genre("rock"), plays: 3 },
       { name: genre("jazz"), plays: 1 },
     ]);
+  });
+
+  it("ignores malformed recording MBIDs and MusicBrainz 400 replies without stalling", async () => {
+    const playedAt = new Date(Date.now() - 1_800_000);
+    await importListens(user.userId, [
+      { artist: d, title: "Bad Tag", mbid: "not-a-uuid", playedAt },
+      { artist: d, title: "Rejected Mbid", mbid: REC_BAD_400, playedAt: new Date(playedAt.getTime() + 60_000) },
+    ]);
+    const [stored] = await sql`SELECT mbid FROM tracks WHERE id = ${trackIdFor(d, "Bad Tag")}`;
+    assert.equal(stored.mbid, null);
+    // Simulate a legacy malformed MBID already stored in Postgres.
+    await sql`UPDATE tracks SET mbid = 'legacy-bad-mbid' WHERE id = ${trackIdFor(d, "Bad Tag")}`;
+
+    requests.length = 0;
+    const summary = await fillGenres({ userId: user.userId });
+    assert.deepEqual(summary, { checked: 1, found: 0, unreachable: false });
+    assert.ok(!requests.includes("/ws/2/recording/legacy-bad-mbid"));
+    assert.ok(requests.includes(`/ws/2/recording/${REC_BAD_400}`));
+    assert.equal((await fillGenres({ userId: user.userId })).checked, 0);
   });
 });

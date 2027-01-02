@@ -11,10 +11,8 @@ import {
   findUnmatchedNavidromeAction,
   mergeDuplicateSongsAction,
   type NavidromeCoversResult,
-  type RetryUnmatchedNavidromeResult,
   refreshNavidromeCoversAction,
   removeDuplicates,
-  retryUnmatchedNavidromeAction,
   type UnmatchedNavidromeResult,
 } from "./actions";
 
@@ -26,7 +24,7 @@ export default function Maintenance() {
   const [duplicateSongs, setDuplicateSongs] = useState<DuplicateSongsResult | null>(null);
   const [navidromeCovers, setNavidromeCovers] = useState<NavidromeCoversResult | null>(null);
   const [unmatchedNavidrome, setUnmatchedNavidrome] = useState<UnmatchedNavidromeResult | null>(null);
-  const [navidromeRetry, setNavidromeRetry] = useState<RetryUnmatchedNavidromeResult | null>(null);
+  const [navidromeRetry, setNavidromeRetry] = useState<NavidromeCoversResult | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [confirm, dialog] = useConfirm();
@@ -161,8 +159,8 @@ export default function Maintenance() {
       <div className="stack">
         <h3>Unmatched Navidrome items</h3>
         <p className="muted">
-          Songs already checked against Navidrome that still have no album art from it, most played first. Clearing them
-          makes the next pass ask Navidrome again.
+          Songs already checked against Navidrome that still have no album art from it, most played first. Retrying asks
+          Navidrome about up to 5,000 songs per library, the ones checked longest ago first.
         </p>
         <button
           type="button"
@@ -195,20 +193,16 @@ export default function Maintenance() {
           className="danger-button"
           disabled={running !== null}
           onClick={() =>
-            run("retry-unmatched", retryUnmatchedNavidromeAction, (result) => {
+            run("retry-unmatched", refreshNavidromeCoversAction, (result) => {
               setNavidromeRetry(result);
               if (!result.error) setUnmatchedNavidrome(null);
             })
           }
         >
-          {running === "retry-unmatched" ? "Retrying…" : "Clear & retry matching"}
+          {running === "retry-unmatched" ? "Retrying…" : "Retry matching"}
         </button>
         {navidromeRetry?.error && <p className="error">{navidromeRetry.error}</p>}
-        {navidromeRetry?.cleared !== undefined && navidromeRetry.updated !== undefined && (
-          <p>
-            Cleared {plural(navidromeRetry.cleared, "checked item")}, updated {plural(navidromeRetry.updated, "cover")}.
-          </p>
-        )}
+        {navidromeRetry?.updated !== undefined && <p>Updated {plural(navidromeRetry.updated, "cover")}.</p>}
       </div>
     </>
   );

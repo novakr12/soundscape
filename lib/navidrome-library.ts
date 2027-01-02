@@ -1,7 +1,15 @@
 import { artistSearchQueries, matchesArtistRecord, matchesSongForArtist, sortNavidromeAlbums } from "./artist-catalog";
 import { artistIdFor, mainArtist, slug } from "./catalog";
 import { fromReplayGain, type Gain } from "./levelling";
-import { call, isSongId, mapWithConcurrency, type Navidrome, NavidromeError } from "./navidrome";
+import {
+  call,
+  isPlaylistId,
+  isSongId,
+  mapWithConcurrency,
+  type Navidrome,
+  NavidromeError,
+  NavidromeRefused,
+} from "./navidrome";
 import { navidromeSearchQueries, rankNavidromeSongs } from "./navidrome-search";
 
 export type NavidromeLibrary = { id: string; name: string };
@@ -106,7 +114,7 @@ export async function getPlaylists(server: Navidrome): Promise<NavidromePlaylist
   }>(server, "getPlaylists");
   return (result.playlists?.playlist ?? []).flatMap((playlist) => {
     const id = typeof playlist.id === "string" ? playlist.id : null;
-    if (!id || !isSongId(id)) return [];
+    if (!id || !isPlaylistId(id)) return [];
     return [
       {
         id,
@@ -119,7 +127,7 @@ export async function getPlaylists(server: Navidrome): Promise<NavidromePlaylist
 }
 
 export async function getPlaylistSongs(server: Navidrome, playlistId: string) {
-  if (!isSongId(playlistId)) return null;
+  if (!isPlaylistId(playlistId)) return null;
   const result = await call<{ playlist?: { name?: unknown; entry?: RawSong[] } }>(server, "getPlaylist", [
     ["id", playlistId],
   ]);
@@ -664,12 +672,19 @@ export async function findNavidromeAlbum(server: Navidrome, artist: string, titl
 }
 
 export async function getSongsOfAlbums(server: Navidrome, albumIds: string[], concurrency = 5) {
-  const found = await mapWithConcurrency(albumIds, concurrency, (albumId) => getAlbumSongs(server, albumId));
+  const found = await mapWithConcurrency(albumIds, concurrency, async (albumId) => {
+    try {
+      return await getAlbumSongs(server, albumId);
+    } catch (error) {
+      if (error instanceof NavidromeRefused) return [];
+      throw error;
+    }
+  });
   return found.flat();
 }
 
 export function extractPlaylistId(value: unknown): string | null {
-  return typeof value === "string" && isSongId(value) ? value : null;
+  return typeof value === "string" && isPlaylistId(value) ? value : null;
 }
 
 async function resolveCreatedPlaylistId(server: Navidrome, created: { playlist?: { id?: unknown } }, name: string) {

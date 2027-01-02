@@ -15,6 +15,7 @@ const byMbid = trackIdFor(artist, "Has An Mbid");
 const unknown = trackIdFor(artist, "Unknown");
 const onDeezer = trackIdFor(artist, "On Deezer");
 const MBID = "11111111-1111-1111-1111-111111111111";
+const BAD_400_MBID = "22222222-2222-2222-2222-222222222222";
 const covered = new Set(["rg-album", "rg-compilation", "rg-second"]);
 const requests: string[] = [];
 let busyOnce = true;
@@ -65,6 +66,10 @@ function fakeMusicBrainz() {
         "artist-credit": [{ name: artist }],
         releases: [release("r-first", "rg-no-cover", "Album"), release("r-second", "rg-second", "Single")],
       });
+    }
+    if (address.pathname === `/ws/2/recording/${BAD_400_MBID}`) {
+      response.statusCode = 400;
+      return response.end(JSON.stringify({ error: "Invalid mbid." }));
     }
     const cover = address.pathname.match(/^\/caa\/release-group\/([^/]+)\/front-250$/);
     if (cover && covered.has(cover[1])) {
@@ -134,6 +139,26 @@ describe("covers from the Cover Art Archive", () => {
 
   it("tells MusicBrainz who is asking", () => {
     assert.deepEqual([...userAgents], ["Soundscape/0.1 ( https://github.com/novakr12/soundscape )"]);
+  });
+
+  it("handles malformed stored MBIDs and MusicBrainz 400 replies without stalling", async () => {
+    const playedAt = new Date(Date.now() - 86_400_000);
+    const badLegacy = trackIdFor(artist, "Bad Legacy Mbid");
+    const bad400 = trackIdFor(artist, "Http 400 Mbid");
+    await importListens(userId, [
+      { artist, title: "Bad Legacy Mbid", playedAt, mbid: "not-a-uuid" },
+      { artist, title: "Http 400 Mbid", playedAt, mbid: BAD_400_MBID },
+    ]);
+    assert.equal((await track(badLegacy)).mbid, null);
+    await sql`UPDATE tracks SET mbid = 'legacy-junk', deezer_missing = true WHERE id = ${badLegacy}`;
+    await sql`UPDATE tracks SET deezer_missing = true WHERE id = ${bad400}`;
+
+    requests.length = 0;
+    const summary = await fillCoversFromCoverArtArchive({ userId });
+    assert.deepEqual(summary, { checked: 2, found: 0, unreachable: false });
+    assert.ok(!requests.includes("/ws/2/recording/legacy-junk"));
+    assert.ok(requests.includes(`/ws/2/recording/${BAD_400_MBID}`));
+    assert.deepEqual(await fillCoversFromCoverArtArchive({ userId }), { checked: 0, found: 0, unreachable: false });
   });
 
   it("stops quietly when MusicBrainz is unreachable", async () => {

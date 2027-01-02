@@ -100,5 +100,16 @@ describe("notifications", () => {
     await sql`UPDATE notifications SET created_at = now() - interval '91 days' WHERE user_id = ${veteran.userId}`;
     await removeOldNotifications();
     assert.equal((await listNotifications(veteran.userId)).length, 0);
+    await checkMilestones([veteran.userId]);
+    assert.equal((await listNotifications(veteran.userId)).length, 0);
+  });
+
+  it("does not announce a leaderboard pass when following someone already ahead", async () => {
+    await follow(me.userId, veteran.userId);
+    await checkLeaderboardPasses([me.userId]);
+    const passedByVeteran = (await listNotifications(me.userId)).filter(
+      (n) => n.kind === "passed" && n.otherUser === veteran.userId,
+    );
+    assert.equal(passedByVeteran.length, 0);
   });
 });

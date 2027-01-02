@@ -1,6 +1,7 @@
 import type { TransactionSql } from "postgres";
 import { artistIdFor, titleIdFor } from "./catalog";
 import { coverCacheKeys, coverUrl } from "./covers";
+import { deleteValuesStartingWith } from "./kv";
 import { sql } from "./postgres";
 
 const MAX_NAME = 300;
@@ -130,12 +131,25 @@ async function moveArtist(tx: Tx, fromId: string, intoId: string, name: string) 
 
   for (const track of await tx`SELECT id, title FROM tracks WHERE artist_id = ${fromId}`) {
     const id: string = track.id;
-    const newId = id.startsWith(`${fromId}-`)
+    const candidateId = id.startsWith(`${fromId}-`)
       ? `${intoId}${id.slice(fromId.length)}`
       : `${intoId}-${titleIdFor(track.title)}`;
-    await moveTrack(tx, id, newId, intoId);
+    const [aliased] = await tx`
+      SELECT x.track_id, t.artist_id
+      FROM track_aliases x JOIN tracks t ON t.id = x.track_id
+      WHERE x.alias = ${candidateId} AND x.track_id <> ${id}`;
+    await moveTrack(
+      tx,
+      id,
+      aliased ? (aliased.track_id as string) : candidateId,
+      aliased ? (aliased.artist_id as string) : intoId,
+    );
   }
 
+  await tx`
+    DELETE FROM new_releases
+    WHERE artist_id = ${fromId}
+      AND mbid IN (SELECT mbid FROM new_releases WHERE artist_id = ${intoId})`;
   await tx`UPDATE new_releases SET artist_id = ${intoId} WHERE artist_id = ${fromId}`;
   await tx`UPDATE artist_aliases SET artist_id = ${intoId} WHERE artist_id = ${fromId}`;
   await tx`
@@ -168,6 +182,7 @@ export async function renameArtist(artistId: string, newName: string): Promise<s
   if (!(await artistExists(artistId))) throw new LibraryEditError("That artist doesn't exist any more.");
   if (newId === artistId) {
     await sql`UPDATE artists SET name = ${name} WHERE id = ${artistId}`;
+    await deleteValuesStartingWith("viewpoint:");
     return artistId;
   }
   if (await artistExists(newId)) {
@@ -198,6 +213,7 @@ export async function renameSong(trackId: string, newTitle: string): Promise<str
   const newId = `${track.artist_id}-${titleIdFor(title)}`;
   if (newId === trackId) {
     await sql`UPDATE tracks SET title = ${title} WHERE id = ${trackId}`;
+    await deleteValuesStartingWith("viewpoint:");
     return trackId;
   }
   if ((await sql`SELECT 1 FROM tracks WHERE id = ${newId}`).length > 0) {

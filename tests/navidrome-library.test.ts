@@ -6,10 +6,13 @@ import { matchAlbumSongs } from "../lib/music";
 import { findLibrarySong, savePlaylist } from "../lib/navidrome";
 import {
   byDiscAndTrack,
+  createPlaylistWithSongs,
   dedupeAlbumCards,
   extractPlaylistId,
   getAllLibrarySongs,
   getLibrarySongs,
+  getPlaylistSongs,
+  getPlaylists,
   parseTrackNumber,
   searchLibraryFinder,
 } from "../lib/navidrome-library";
@@ -65,11 +68,73 @@ describe("byDiscAndTrack", () => {
 });
 
 describe("extractPlaylistId", () => {
-  it("accepts valid playlist ids and rejects invalid values", () => {
+  it("accepts valid playlist ids including Gonic padded base64url ids and rejects invalid values", () => {
     assert.equal(extractPlaylistId("pl-1"), "pl-1");
+    assert.equal(extractPlaylistId("MS9teS1wbGF5bGlzdC5tM3U="), "MS9teS1wbGF5bGlzdC5tM3U=");
+    assert.equal(extractPlaylistId("a".repeat(120)), "a".repeat(120));
     assert.equal(extractPlaylistId(42), null);
     assert.equal(extractPlaylistId("../bad"), null);
     assert.equal(extractPlaylistId(""), null);
+  });
+});
+
+describe("Gonic playlists", () => {
+  it("lists, reads, and creates playlists with padded and long base64url IDs", async () => {
+    const gonicId = `${Buffer.from("1/deep-folder-for-user-playlists/late-night-ambient-mix.m3u").toString("base64url")}==`;
+    const calls: { method: string; id: string | null }[] = [];
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "", "http://localhost");
+      const method = url.pathname.replace(/^\/rest\/|\.view$/g, "");
+      calls.push({ method, id: url.searchParams.get("id") ?? url.searchParams.get("playlistId") });
+      if (method === "getPlaylists") {
+        res.end(
+          JSON.stringify({
+            "subsonic-response": {
+              status: "ok",
+              playlists: { playlist: [{ id: gonicId, name: "Late Night", songCount: 1, duration: 200 }] },
+            },
+          }),
+        );
+        return;
+      }
+      if (method === "getPlaylist") {
+        res.end(
+          JSON.stringify({
+            "subsonic-response": {
+              status: "ok",
+              playlist: { name: "Late Night", entry: [{ id: "tr:1", title: "Drift", artist: "Artist" }] },
+            },
+          }),
+        );
+        return;
+      }
+      if (method === "createPlaylist") {
+        res.end(JSON.stringify({ "subsonic-response": { status: "ok", playlist: { id: gonicId } } }));
+        return;
+      }
+      res.end(JSON.stringify({ "subsonic-response": { status: "ok" } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const target = {
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        username: "dj",
+        password: "secret",
+      };
+      const lists = await getPlaylists(target);
+      assert.deepEqual(
+        lists.map((item) => item.id),
+        [gonicId],
+      );
+      const playlist = await getPlaylistSongs(target, gonicId);
+      assert.equal(playlist?.songs.length, 1);
+      const songIds = Array.from({ length: 55 }, (_, i) => `tr:${i}`);
+      const createdId = await createPlaylistWithSongs(target, "Big Queue", songIds);
+      assert.equal(createdId, gonicId);
+      assert.ok(calls.some((call) => call.method === "updatePlaylist" && call.id === gonicId));
+    } finally {
+      server.close();
+    }
   });
 });
 

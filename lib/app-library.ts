@@ -1,7 +1,14 @@
 import { type BridgeTrack, bridgeTracks } from "./app-bridge";
 import { lovedSongs } from "./loved";
 import { navidromeCover, toMusicSongs } from "./music";
-import { findAllInLibrary, getNavidrome, isSongId, mapWithConcurrency, type Navidrome } from "./navidrome";
+import {
+  findAllInLibrary,
+  getNavidrome,
+  isPlaylistId,
+  isSongId,
+  mapWithConcurrency,
+  type Navidrome,
+} from "./navidrome";
 import {
   type AlbumOrder,
   findNavidromeAlbum,
@@ -72,10 +79,11 @@ export function readNode(text: string | null): LibraryNode | null {
     return { kind: "albums", order: text.slice("albums:".length) as "added" | "played" | "album" };
   }
   const [kind, id, ...rest] = text.split(":");
-  if (rest.length > 0 || !id || !isSongId(id)) return null;
+  if (rest.length > 0 || !id) return null;
+  if (kind === "playlist" && isPlaylistId(id)) return { kind: "playlist", id };
+  if (!isSongId(id)) return null;
   if (kind === "album") return { kind: "album", id };
   if (kind === "library") return { kind: "library", id };
-  if (kind === "playlist") return { kind: "playlist", id };
   return null;
 }
 

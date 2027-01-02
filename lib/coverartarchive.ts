@@ -1,4 +1,4 @@
-import { artistIdFor, mainArtist, slug, songTitle } from "./catalog";
+import { artistIdFor, mainArtist, slug, songTitle, validMbid } from "./catalog";
 import { request } from "./http";
 import { sql } from "./postgres";
 
@@ -53,7 +53,7 @@ export async function musicBrainz<T>(
   } catch {
     throw new Unreachable("MusicBrainz is unreachable");
   }
-  if (response.status === 404) return null;
+  if (response.status === 400 || response.status === 404) return null;
   if (response.status === 503 && !fast && attempt < BUSY_RETRIES) {
     await new Promise((resolve) => setTimeout(resolve, 3 * 2 ** attempt * requestGapMs()));
     return musicBrainz<T>(path, params, attempt + 1, fast);
@@ -106,9 +106,10 @@ function releaseGroupsByPreference(recordings: Recording[]) {
 }
 
 async function recordingsFor(artist: string, title: string, mbid?: string | null, fast = false): Promise<Recording[]> {
-  if (mbid) {
+  const recordingMbid = validMbid(mbid);
+  if (recordingMbid) {
     const recording = await musicBrainz<Recording>(
-      `/recording/${mbid}`,
+      `/recording/${recordingMbid}`,
       {
         inc: "artist-credits releases release-groups",
       },

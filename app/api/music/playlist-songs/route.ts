@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkFullSong, getNavidrome, isSongId, NavidromeError } from "@/lib/navidrome";
+import { checkFullSong, getNavidrome, isPlaylistId, isSongId, NavidromeError } from "@/lib/navidrome";
 import {
   addToPlaylist,
   createPlaylist,
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const trackId = typeof body?.trackId === "string" ? body.trackId : "";
   const rawSongId = typeof body?.songId === "string" && isSongId(body.songId) ? body.songId : null;
-  const playlistId = typeof body?.playlistId === "string" && isSongId(body.playlistId) ? body.playlistId : null;
+  const playlistId = typeof body?.playlistId === "string" && isPlaylistId(body.playlistId) ? body.playlistId : null;
   const name = typeof body?.name === "string" ? body.name.trim().slice(0, LONGEST_NAME) : "";
   const hasSong = Boolean(rawSongId || trackId);
 
@@ -80,7 +80,7 @@ export async function DELETE(request: Request) {
   const userId = await sessionOrTokenUser(request);
   if (!userId) return NextResponse.json({ error: "Log in to change playlists" }, { status: 401 });
   const body = await request.json().catch(() => null);
-  const playlistId = typeof body?.playlistId === "string" && isSongId(body.playlistId) ? body.playlistId : null;
+  const playlistId = typeof body?.playlistId === "string" && isPlaylistId(body.playlistId) ? body.playlistId : null;
   const songIndex = body?.songIndex;
   const songId = body?.songId ?? undefined;
   if (!playlistId || typeof songIndex !== "number" || !Number.isInteger(songIndex) || songIndex < 0) {

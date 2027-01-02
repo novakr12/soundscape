@@ -3,6 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { albumOf } from "../../lib/albums";
 import { artistIdFor, trackIdFor } from "../../lib/catalog";
 import { importListens } from "../../lib/imports";
+import { getValue, keys, setValue } from "../../lib/kv";
 import { mergeArtist, mergeSong, nameSymbolIds, renameArtist, renameSong } from "../../lib/library-edits";
 import { sql } from "../../lib/postgres";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
@@ -42,10 +43,18 @@ after(async () => {
 describe("fixing the library", () => {
   it("renames a song without moving it when only the spelling changes", async () => {
     const id = trackIdFor(band, "Hit");
+    const viewpointKey = keys.viewpoint(user.userId, 2025);
+    await setValue(viewpointKey, { stale: true }, 60);
     assert.equal(await renameSong(id, "HIT"), id);
     const [row] = await sql`SELECT title FROM tracks WHERE id = ${id}`;
     assert.equal(row.title, "HIT");
+    assert.equal(await getValue(viewpointKey), null);
     await renameSong(id, "Hit");
+
+    await setValue(viewpointKey, { stale: true }, 60);
+    assert.equal(await renameArtist(artistIdFor(band), band.toUpperCase()), artistIdFor(band));
+    assert.equal(await getValue(viewpointKey), null);
+    await renameArtist(artistIdFor(band), band);
   });
 
   it("merges two versions of a song, and new plays of the old one follow", async () => {
@@ -100,6 +109,18 @@ describe("fixing the library", () => {
     assert.match(response.headers.get("location") ?? "", new RegExp(`/artist/${artistIdFor(renamed)}$`));
   });
 
+  it("renames an artist to a new name and back without losing a song", async () => {
+    const other = `${user.artist} Other Name`;
+    const loved = trackIdFor(renamed, "Only Loved");
+    await sql`INSERT INTO tracks (id, title, artist_id) VALUES (${loved}, 'Only Loved', ${artistIdFor(renamed)})`;
+    await sql`INSERT INTO loved_tracks (user_id, track_id) VALUES (${user.userId}, ${loved})`;
+    await renameArtist(artistIdFor(renamed), other);
+    assert.equal(await renameArtist(artistIdFor(other), renamed), artistIdFor(renamed));
+    assert.equal(await plays(trackIdFor(renamed, "Hit")), 6);
+    const rows = await sql`SELECT 1 FROM loved_tracks WHERE user_id = ${user.userId} AND track_id = ${loved}`;
+    assert.equal(rows.length, 1);
+  });
+
   it("will not rename onto an existing artist", async () => {
     await importListens(user.userId, [{ artist: band, title: "Fresh", playedAt: ago(1) }]);
     const [{ artist_id }] = await sql`SELECT artist_id FROM tracks WHERE id = ${trackIdFor(renamed, "Fresh")}`;
@@ -136,6 +157,35 @@ describe("fixing the library", () => {
       assert.equal(await exists("artists", ""), false);
     } finally {
       await removeTestUser({ ...user, artist: symbols });
+    }
+  });
+
+  it("keeps an earlier song merge intact when another artist with the same song title is merged in", async () => {
+    await createTestUser(user.userId);
+    const targetBand = `${user.artist} Target`;
+    const otherTypo = `${user.artist} Trget`;
+    try {
+      await importListens(user.userId, [
+        { artist: targetBand, title: "Anthem", playedAt: ago(8) },
+        { artist: targetBand, title: "Anthem Take Two", playedAt: ago(7) },
+        { artist: otherTypo, title: "Anthem Take Two", playedAt: ago(6) },
+      ]);
+      const anthem = trackIdFor(targetBand, "Anthem");
+      const takeTwo = trackIdFor(targetBand, "Anthem Take Two");
+      await mergeSong(takeTwo, anthem);
+      assert.equal(await mergeArtist(artistIdFor(otherTypo), targetBand), artistIdFor(targetBand));
+      assert.equal(await exists("tracks", takeTwo), false);
+      assert.equal(await plays(anthem), 3);
+      await importListens(user.userId, [{ artist: targetBand, title: "Anthem Take Two", playedAt: ago(5) }]);
+      assert.equal(await plays(anthem), 4);
+    } finally {
+      for (const artist of [targetBand, otherTypo]) {
+        await sql`DELETE FROM plays WHERE track_id IN (SELECT id FROM tracks WHERE artist_id = ${artistIdFor(artist)})`;
+        await sql`DELETE FROM track_aliases WHERE alias LIKE ${`${artistIdFor(artist)}-%`}`;
+        await sql`DELETE FROM tracks WHERE artist_id = ${artistIdFor(artist)}`;
+        await sql`DELETE FROM artist_aliases WHERE alias = ${artistIdFor(artist)}`;
+        await sql`DELETE FROM artists WHERE id = ${artistIdFor(artist)}`;
+      }
     }
   });
 });

@@ -4,17 +4,19 @@ import {
   artistParts,
   baseTitleWithoutSubtitle,
   fold,
+  isPlaylistId,
   isSongId,
   mainArtist,
   slug,
   songTitle,
 } from "./catalog";
 import { limitedAudioStream, readResponseBytes, request } from "./http";
+import { deleteValues, deleteValuesStartingWith, keys } from "./kv";
 import { isPictureType, isPlayableType, withMediaSafety } from "./media-safety";
 import { sql } from "./postgres";
 import { encrypt, serverUrl, tryDecrypt } from "./servers";
 
-export { isSongId };
+export { isPlaylistId, isSongId };
 
 const API_VERSION = "1.16.1";
 const CLIENT = "soundscape";
@@ -42,7 +44,7 @@ export type SubsonicSong = {
 
 export class NavidromeError extends Error {}
 
-class NavidromeRefused extends NavidromeError {}
+export class NavidromeRefused extends NavidromeError {}
 
 // Don't follow redirects automatically so a misconfigured or malicious server can't
 // bounce requests with Subsonic credentials to another host.
@@ -119,9 +121,19 @@ export async function getNavidrome(userId: string): Promise<Navidrome | null> {
   return password ? { url: row.server_url, username: row.username, password } : null;
 }
 
+async function clearUserNavidromeCaches(userId: string) {
+  await Promise.all([
+    deleteValues(keys.navidromeAlbums(userId)),
+    deleteValuesStartingWith(`lyrics:v2:nd:${userId}:`),
+    deleteValuesStartingWith(`waveform:nd:${userId}:`),
+  ]);
+}
+
 export async function saveNavidrome(userId: string, url: string, username: string, password: string) {
   const server = { url: normalizeServerUrl(url), username, password };
   await call(server, "ping");
+  const [previous] = await sql`SELECT server_url, username FROM navidrome_settings WHERE user_id = ${userId}`;
+  const changed = Boolean(previous && (previous.server_url !== server.url || previous.username !== username));
   await sql`
     INSERT INTO navidrome_settings (user_id, server_url, username, password)
     VALUES (${userId}, ${server.url}, ${username}, ${encrypt(password, "navidrome")})
@@ -129,12 +141,15 @@ export async function saveNavidrome(userId: string, url: string, username: strin
       password = excluded.password, created_at = now()`;
   restingServers.delete(server.url);
   forgetFullSongs();
-  return server;
+  if (changed) await clearUserNavidromeCaches(userId);
+  else await deleteValues(keys.navidromeAlbums(userId));
+  return { ...server, changed };
 }
 
 export async function removeNavidrome(userId: string) {
   await sql`DELETE FROM navidrome_settings WHERE user_id = ${userId}`;
   forgetFullSongs();
+  await clearUserNavidromeCaches(userId);
 }
 
 function primaryArtistIds(artist: string) {

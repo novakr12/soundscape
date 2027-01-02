@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { fillCoversFromNavidrome, forgetNavidromeCovers, refillCovers } from "@/lib/covers";
+import { fillCoversAfterConnect, forgetNavidromeCovers, refillCovers } from "@/lib/covers";
 import { JellyfinError, removeJellyfin, saveJellyfin } from "@/lib/jellyfin";
 import { removeLastfmScrobbling } from "@/lib/lastfm-scrobble";
 import { NavidromeError, removeNavidrome, saveNavidrome } from "@/lib/navidrome";
@@ -60,13 +60,15 @@ export async function connectNavidrome(_previous: NavidromeFormState, formData: 
   const password = String(formData.get("password") ?? "");
   if (!url || !username || !password) return { error: "Fill in the address, username and password.", url, username };
 
+  let changed = false;
   try {
-    await saveNavidrome(userId, url, username, password);
+    ({ changed } = await saveNavidrome(userId, url, username, password));
   } catch (error) {
     if (error instanceof NavidromeError) return { error: error.message, url, username };
     throw error;
   }
-  after(() => fillCoversFromNavidrome(userId, 500, Date.now(), { replaceExternal: true }));
+  if (changed) await forgetNavidromeCovers(userId);
+  after(() => fillCoversAfterConnect(userId, changed));
   revalidatePath("/connect");
   revalidatePath("/mixes");
   return {};
