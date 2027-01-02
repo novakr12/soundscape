@@ -10,8 +10,12 @@ export const currentUserId = cache(async (): Promise<string | null> => {
   return sessionUser((await cookies()).get(COOKIE)?.value);
 });
 
+export async function currentSessionToken(): Promise<string | undefined> {
+  return (await cookies()).get(COOKIE)?.value;
+}
+
 export async function currentSessionKey(): Promise<string | null> {
-  return sessionKey((await cookies()).get(COOKIE)?.value);
+  return sessionKey(await currentSessionToken());
 }
 
 export async function requireUserId(): Promise<string> {

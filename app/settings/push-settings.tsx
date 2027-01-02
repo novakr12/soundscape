@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { removePushSubscription, savePushSubscription, sendTestPush } from "./actions";
+import { checkPushSubscription, removePushSubscription, savePushSubscription, sendTestPush } from "./actions";
 
 type State = "checking" | "unsupported" | "insecure" | "blocked" | "off" | "on" | "busy";
 
@@ -25,9 +25,21 @@ export default function PushSettings({ publicKey, devices }: { publicKey: string
       return setState("unsupported");
     }
     if (Notification.permission === "denied") return setState("blocked");
+    let active = true;
     currentSubscription()
-      .then((subscription) => setState(subscription ? "on" : "off"))
-      .catch(() => setState("off"));
+      .then(async (subscription) => {
+        if (!subscription) return false;
+        return await checkPushSubscription(subscription.endpoint);
+      })
+      .then((subscribed) => {
+        if (active) setState(subscribed ? "on" : "off");
+      })
+      .catch(() => {
+        if (active) setState("off");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function turnOn() {
@@ -61,19 +73,28 @@ export default function PushSettings({ publicKey, devices }: { publicKey: string
     setState("busy");
     setMessage(null);
     const subscription = await currentSubscription().catch(() => null);
-    if (subscription) {
-      await removePushSubscription(subscription.endpoint);
-      await subscription.unsubscribe().catch(() => false);
+    try {
+      if (subscription) {
+        await removePushSubscription(subscription.endpoint);
+        await subscription.unsubscribe().catch(() => false);
+      }
+      setState("off");
+    } catch {
+      setMessage({ text: "Could not turn off notifications. Try again in a moment.", error: true });
+      setState(subscription ? "on" : "off");
     }
-    setState("off");
   }
 
   async function test() {
     setMessage(null);
-    const result = await sendTestPush();
-    setMessage(
-      result.error ? { text: result.error, error: true } : { text: "Sent. It should appear in a few seconds." },
-    );
+    try {
+      const result = await sendTestPush();
+      setMessage(
+        result.error ? { text: result.error, error: true } : { text: "Sent. It should appear in a few seconds." },
+      );
+    } catch {
+      setMessage({ text: "Could not send a test notification. Try again in a moment.", error: true });
+    }
   }
 
   return (

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  COMMAND_KEEP_MS,
   DEVICE_ONLINE_MS,
   type Device,
   type DeviceCommand,
@@ -8,9 +9,10 @@ import {
   isDeviceId,
   type UpNext,
 } from "./devices";
-import { findLibrarySong, getNavidrome, isSongId } from "./navidrome";
+import { findFullSong, findLibrarySong, getNavidrome, isSongId } from "./navidrome";
 import { listDevices, sendCommand } from "./player-devices";
 import { sql } from "./postgres";
+import { routeParam } from "./route-param";
 
 export const PARTY_PREFIX = "party~";
 const PARTY_ID = /^[A-Za-z0-9_-]{12}$/;
@@ -55,7 +57,10 @@ type MemberRow = {
   sentTrack: string | null;
   sentPlaying: boolean | null;
   sentAt: number | null;
+  recentTracks: string[];
 };
+
+const MOST_RECENT_TRACKS = 10;
 
 export function isPartyId(value: unknown): value is string {
   return typeof value === "string" && PARTY_ID.test(value);
@@ -147,6 +152,7 @@ function toMember(row: Record<string, unknown>): MemberRow {
     sentTrack: (row.sent_track as string | null) ?? null,
     sentPlaying: (row.sent_playing as boolean | null) ?? null,
     sentAt: row.sent_at ? (row.sent_at as Date).getTime() : null,
+    recentTracks: (row.recent_tracks as string[]) ?? [],
   };
 }
 
@@ -162,7 +168,7 @@ async function hostedParty(hostId: string): Promise<PartyRow | null> {
 
 async function guestParty(userId: string): Promise<{ party: PartyRow; member: MemberRow } | null> {
   const [row] = await sql`
-    SELECT j.*, m.user_id, m.device_id AS member_device, m.sent_track, m.sent_playing, m.sent_at
+    SELECT j.*, m.user_id, m.device_id AS member_device, m.sent_track, m.sent_playing, m.sent_at, m.recent_tracks
     FROM party_members m JOIN parties j ON j.id = m.party_id
     WHERE m.user_id = ${userId} AND m.left_at IS NULL AND j.ended_at IS NULL`;
   if (!row) return null;
@@ -175,12 +181,29 @@ async function guests(partyId: string): Promise<MemberRow[]> {
   return rows.map(toMember);
 }
 
-async function hostOnline(party: PartyRow) {
+async function hostOnline(party: PartyRow, now = Date.now()) {
+  if (now - party.positionAt < DEVICE_ONLINE_MS) return true;
   const [row] = await sql`
     SELECT 1 FROM player_devices
     WHERE user_id = ${party.hostId} AND device_id = ${party.deviceId}
       AND seen_at > now() - make_interval(secs => ${DEVICE_ONLINE_MS / 1000})`;
   return Boolean(row);
+}
+
+async function hasPendingCommand(userId: string, deviceId: string) {
+  const [row] = await sql`
+    SELECT 1 FROM player_commands
+    WHERE user_id = ${userId} AND device_id = ${deviceId}
+      AND created_at > now() - make_interval(secs => ${COMMAND_KEEP_MS / 1000})
+    LIMIT 1`;
+  return Boolean(row);
+}
+
+async function resolveHostTrack(party: PartyRow, track: DeviceTrack | null): Promise<DeviceTrack | null> {
+  if (!track) return null;
+  if (track.songId && isSongId(track.songId)) return track;
+  const songId = await findFullSong(party.hostId, track.trackId).catch(() => null);
+  return songId && isSongId(songId) ? { ...track, songId } : track;
 }
 
 async function send(userId: string, deviceId: string, command: DeviceCommand) {
@@ -218,7 +241,8 @@ async function noteSongs(party: PartyRow, songIds: (string | null | undefined)[]
 }
 
 async function bringGuest(party: PartyRow, member: MemberRow, device: Device | null, now: number) {
-  const track = device?.state.track ?? null;
+  const track = await resolveHostTrack(party, device?.state.track ?? null);
+  if (track?.songId && !party.songs.includes(track.songId)) await noteSongs(party, [track.songId]);
   const step = stepForGuest(
     {
       trackId: track?.trackId ?? null,
@@ -241,7 +265,7 @@ async function apply(
   if (step.kind === "none") return;
   if (step.kind === "stop") {
     await send(member.userId, member.deviceId, { do: "pause" });
-    await mark(party.id, member.userId, member.sentTrack, false);
+    await mark(party.id, member, member.sentTrack, false);
     return;
   }
   if (step.kind === "load" && track) {
@@ -252,13 +276,13 @@ async function apply(
       time: step.time,
       playing: step.playing,
     });
-    await mark(party.id, member.userId, track.trackId, step.playing);
+    await mark(party.id, member, track.trackId, step.playing);
     return;
   }
   if (step.kind === "playing") {
     if (step.playing) await send(member.userId, member.deviceId, { do: "seek", time: step.time });
     await send(member.userId, member.deviceId, { do: step.playing ? "play" : "pause" });
-    await mark(party.id, member.userId, member.sentTrack, step.playing);
+    await mark(party.id, member, member.sentTrack, step.playing);
     return;
   }
   if (step.kind === "seek") {
@@ -267,10 +291,18 @@ async function apply(
   }
 }
 
-async function mark(partyId: string, userId: string, track: string | null, playing: boolean) {
+async function mark(partyId: string, member: MemberRow, track: string | null, playing: boolean) {
+  const recent =
+    member.sentTrack && track && member.sentTrack !== track
+      ? [...member.recentTracks.filter((id) => id !== member.sentTrack), member.sentTrack].slice(-MOST_RECENT_TRACKS)
+      : member.recentTracks;
   await sql`
-    UPDATE party_members SET sent_track = ${track}, sent_playing = ${playing}, sent_at = now()
-    WHERE party_id = ${partyId} AND user_id = ${userId}`;
+    UPDATE party_members
+    SET sent_track = ${track}, sent_playing = ${playing}, sent_at = now(), recent_tracks = ${recent}
+    WHERE party_id = ${partyId} AND user_id = ${member.userId}`;
+  member.sentTrack = track;
+  member.sentPlaying = playing;
+  member.recentTracks = recent;
 }
 
 export async function startParty(hostId: string, deviceId?: string): Promise<string | { error: string }> {
@@ -284,15 +316,21 @@ export async function startParty(hostId: string, deviceId?: string): Promise<str
   await leaveParty(hostId);
   const existing = await hostedParty(hostId);
   if (existing) {
-    await sql`UPDATE parties SET device_id = ${chosen.id} WHERE id = ${existing.id}`;
+    await sql`UPDATE parties SET device_id = ${chosen.id}, position_at = ${new Date(chosen.at)} WHERE id = ${existing.id}`;
     return existing.id;
   }
   const id = newPartyId();
   const track = chosen.state.track;
+  const resolvedSongId =
+    track?.songId && isSongId(track.songId)
+      ? track.songId
+      : track
+        ? await findFullSong(hostId, track.trackId).catch(() => null)
+        : null;
   await sql`
     INSERT INTO parties (id, host_id, device_id, track_id, playing, position, position_at, songs)
     VALUES (${id}, ${hostId}, ${chosen.id}, ${track?.trackId ?? null}, ${chosen.state.playing},
-            ${chosen.state.time}, ${new Date(chosen.at)}, ${track?.songId && isSongId(track.songId) ? [track.songId] : []})`;
+            ${chosen.state.time}, ${new Date(chosen.at)}, ${resolvedSongId && isSongId(resolvedSongId) ? [resolvedSongId] : []})`;
   return id;
 }
 
@@ -326,9 +364,14 @@ export async function joinParty(partyId: string, userId: string, deviceId: strin
     INSERT INTO party_members (party_id, user_id, device_id) VALUES (${partyId}, ${userId}, ${deviceId})
     ON CONFLICT (party_id, user_id) DO UPDATE
       SET device_id = EXCLUDED.device_id, left_at = NULL, joined_at = now(),
-          sent_track = NULL, sent_playing = NULL, sent_at = NULL`;
+          sent_track = NULL, sent_playing = NULL, sent_at = NULL, recent_tracks = '{}'`;
   const device = await hostDevice(party);
-  await bringGuest(party, { userId, deviceId, sentTrack: null, sentPlaying: null, sentAt: null }, device, Date.now());
+  await bringGuest(
+    party,
+    { userId, deviceId, sentTrack: null, sentPlaying: null, sentAt: null, recentTracks: [] },
+    device,
+    Date.now(),
+  );
   return null;
 }
 
@@ -337,11 +380,13 @@ export async function hostReported(hostId: string, device: Device) {
   if (!party) return;
   if (device.id !== party.deviceId) {
     if (!device.state.playing) return;
+    const current = await hostDevice(party);
+    if (current?.state.playing) return;
     party.deviceId = device.id;
     await sql`UPDATE parties SET device_id = ${device.id} WHERE id = ${party.id}`;
   }
   const now = Date.now();
-  const track = device.state.track;
+  const track = await resolveHostTrack(party, device.state.track);
   const trackId = track?.trackId ?? null;
   const expected = hostTime(party, now);
   const jumped =
@@ -373,11 +418,32 @@ export async function guestReported(userId: string, device: Device) {
   const now = Date.now();
   const settled = member.sentAt === null || now - member.sentAt > SETTLE_MS;
   const track = device.state.track;
-  if (settled && track && member.sentTrack && track.trackId !== member.sentTrack && track.trackId !== party.trackId) {
-    await leaveParty(userId);
+  const resync = async () => {
+    if (await hasPendingCommand(userId, device.id)) return;
+    await sql`
+      UPDATE party_members SET sent_track = NULL, sent_playing = NULL
+      WHERE party_id = ${party.id} AND user_id = ${userId}`;
+    member.sentTrack = null;
+    member.sentPlaying = null;
+    await bringGuest(party, member, await hostDevice(party), now);
+  };
+  if (!track) {
+    if (party.trackId) await resync();
     return;
   }
-  if (!party.playing || !device.state.playing || track?.trackId !== party.trackId) return;
+  if (member.sentTrack && track.trackId !== member.sentTrack && track.trackId !== party.trackId) {
+    const fromParty =
+      Boolean(track.songId?.startsWith(`${PARTY_PREFIX}${party.id}~`)) || member.recentTracks.includes(track.trackId);
+    if (fromParty) {
+      if (settled && party.trackId) await resync();
+      return;
+    }
+    if (settled) {
+      await leaveParty(userId);
+      return;
+    }
+  }
+  if (!party.playing || !device.state.playing || track.trackId !== party.trackId) return;
   if (member.sentAt !== null && now - member.sentAt < CORRECT_EVERY_MS) return;
   const target = hostTime(party, now);
   if (!drifted(target, device.state.time)) return;
@@ -481,7 +547,9 @@ async function inHostLibrary(hostId: string, track: HandedTrack): Promise<Handed
     return {
       ...plain,
       songId: found.id,
-      ...(found.coverArt && isSongId(found.coverArt) ? { cover: `${NAVIDROME_COVER}${found.coverArt}` } : {}),
+      ...(found.coverArt && isSongId(found.coverArt)
+        ? { cover: `${NAVIDROME_COVER}${encodeURIComponent(found.coverArt)}` }
+        : {}),
     };
   } catch {
     return plain;
@@ -500,6 +568,7 @@ export async function canStream(userId: string, partyId: string, songId: string)
 }
 
 export async function partyCoverHostFor(userId: string, partyId: string, coverArt: string): Promise<string | null> {
+  const normalized = routeParam(coverArt);
   const party = await openParty(partyId);
   if (!party) return null;
   if (party.hostId !== userId) {
@@ -507,9 +576,12 @@ export async function partyCoverHostFor(userId: string, partyId: string, coverAr
       SELECT 1 FROM party_members WHERE party_id = ${partyId} AND user_id = ${userId} AND left_at IS NULL`;
     if (!member) return null;
   }
-  if (party.songs.includes(coverArt)) return party.hostId;
+  if (party.songs.includes(normalized)) return party.hostId;
   const devices = await listDevices(party.hostId);
   const hostDevice = devices.find((device) => device.id === party.deviceId);
-  const expected = `${NAVIDROME_COVER}${coverArt}`;
-  return hostDevice?.state.track?.cover === expected ? party.hostId : null;
+  const storedCover = hostDevice?.state.track?.cover;
+  if (!storedCover) return null;
+  const encoded = `${NAVIDROME_COVER}${encodeURIComponent(normalized)}`;
+  const raw = `${NAVIDROME_COVER}${normalized}`;
+  return storedCover === encoded || storedCover === raw ? party.hostId : null;
 }

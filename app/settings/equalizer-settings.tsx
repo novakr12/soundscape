@@ -17,6 +17,7 @@ import {
   FLAT_BANDS,
   formatDb,
   loadCustomEqPresets,
+  MAX_CUSTOM_EQ_PRESETS,
   MAX_EQ_PRESET_NAME,
   presetForBands,
   saveCustomEqPreset,
@@ -33,6 +34,7 @@ export default function EqualizerSettings({
   const [nativeEq, setNativeEq] = useState(false);
   const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>([]);
   const [presetName, setPresetName] = useState("");
+  const [presetError, setPresetError] = useState<string | null>(null);
 
   useEffect(() => {
     setCustomPresets(loadCustomEqPresets());
@@ -70,12 +72,18 @@ export default function EqualizerSettings({
   }
 
   function savePreset() {
-    const trimmed = presetName.trim();
+    const trimmed = presetName.trim().slice(0, MAX_EQ_PRESET_NAME);
     if (!trimmed) return;
+    const exists = customPresets.some((preset) => preset.name.toLowerCase() === trimmed.toLowerCase());
+    if (!exists && customPresets.length >= MAX_CUSTOM_EQ_PRESETS) {
+      setPresetError(`You can save up to ${MAX_CUSTOM_EQ_PRESETS} presets. Delete one before saving a new one.`);
+      return;
+    }
     const next = saveCustomEqPreset(customPresets, trimmed, equalizer.bands);
     setCustomPresets(next);
     storeCustomEqPresets(next);
     setPresetName("");
+    setPresetError(null);
   }
 
   function deleteActivePreset() {
@@ -83,6 +91,7 @@ export default function EqualizerSettings({
     const next = deleteCustomEqPreset(customPresets, activeCustomName);
     setCustomPresets(next);
     storeCustomEqPresets(next);
+    setPresetError(null);
   }
 
   function resetFlat() {
@@ -155,7 +164,10 @@ export default function EqualizerSettings({
               placeholder="Save preset as…"
               aria-label="Equalizer preset name"
               value={presetName}
-              onChange={(event) => setPresetName(event.target.value)}
+              onChange={(event) => {
+                setPresetName(event.target.value);
+                if (presetError) setPresetError(null);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
@@ -167,6 +179,7 @@ export default function EqualizerSettings({
               Save preset
             </button>
           </div>
+          {presetError && <p className="error">{presetError}</p>}
           <svg className="eq-curve" viewBox="0 0 200 44" aria-hidden="true" preserveAspectRatio="none">
             <line x1="5" y1="22" x2="195" y2="22" className="eq-zero-line" />
             <polygon points={`5,22 ${curvePoints} 195,22`} className="eq-curve-fill" />

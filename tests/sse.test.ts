@@ -59,4 +59,26 @@ describe("eventStream", () => {
     assert.equal(ended.done, true);
     assert.equal(unlistened, 1);
   });
+
+  it("closes the stream and unlistens when the heartbeat check fails", async () => {
+    let unlistened = 0;
+    mock.method(sql, "listen", async () => ({
+      unlisten: async () => {
+        unlistened++;
+      },
+    }));
+
+    let valid = true;
+    const request = new Request("http://localhost/api/devices/live");
+    const response = eventStream(request, ["ch"], () => null, {
+      check: async () => valid,
+      heartbeatMs: 10,
+    });
+    const reader = response.body!.getReader();
+    await reader.read();
+    valid = false;
+    const ended = await reader.read();
+    assert.equal(ended.done, true);
+    assert.equal(unlistened, 1);
+  });
 });

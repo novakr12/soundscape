@@ -20,10 +20,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { password } = await searchParams;
   const [hidden, keys, devices] = await Promise.all([isPrivate(userId), vapidKeys(), pushDeviceCount(userId)]);
 
-  async function togglePrivacy() {
+  async function updatePrivacy(formData: FormData) {
     "use server";
     const user = await requireUserId();
-    await setPrivate(user, !(await isPrivate(user)));
+    await setPrivate(user, formData.get("private") === "1");
     revalidatePath("/settings");
   }
 
@@ -37,7 +37,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Your profile is <strong>{hidden ? "private" : "public"}</strong>.{" "}
           <Link href={`/u/${userId}`}>View your profile</Link>
         </p>
-        <form action={togglePrivacy}>
+        <form action={updatePrivacy}>
+          <input type="hidden" name="private" value={hidden ? "0" : "1"} />
           <button type="submit">{hidden ? "Make profile public" : "Make profile private"}</button>
         </form>
       </section>

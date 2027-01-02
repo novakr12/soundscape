@@ -35,6 +35,26 @@ describe("publicOrigin", () => {
     assert.equal(publicOrigin(request), "https://music.example");
   });
 
+  it("prefers https from a same-host Referer even when X-Forwarded-Proto is http", () => {
+    const request = new Request("http://127.0.0.1:3000/connect/lastfm", {
+      headers: {
+        host: "music.example",
+        "x-forwarded-proto": "http",
+        referer: "https://music.example/connect",
+      },
+    });
+    assert.equal(publicOrigin(request), "https://music.example");
+
+    const crossOrigin = new Request("http://127.0.0.1:3000/connect/lastfm", {
+      headers: {
+        host: "music.example",
+        "x-forwarded-proto": "http",
+        referer: "https://evil.example/connect",
+      },
+    });
+    assert.equal(publicOrigin(crossOrigin), "http://music.example");
+  });
+
   it("falls back to request.url origin when Host header is malformed", () => {
     const request = new Request("http://localhost:3000/connect/lastfm", {
       headers: {

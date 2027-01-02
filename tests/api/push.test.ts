@@ -5,9 +5,17 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { follow } from "../../lib/follows";
 import { importListens } from "../../lib/imports";
+import { removeExpired } from "../../lib/kv";
 import { checkMilestones, pushesSent } from "../../lib/notifications";
 import { sql } from "../../lib/postgres";
-import { pushDeviceCount, pushEndpointAllowed, removePushDevice, savePushDevice, sendPush } from "../../lib/push";
+import {
+  hasPushDevice,
+  pushDeviceCount,
+  pushEndpointAllowed,
+  removePushDevice,
+  savePushDevice,
+  sendPush,
+} from "../../lib/push";
 import { endOtherSessions, endSession, sessionKey, startSession } from "../../lib/sessions";
 import { closeConnections, createTestUser, removeTestUser, testUser } from "./helpers";
 
@@ -163,5 +171,25 @@ describe("push notifications", () => {
     );
     await endSession(here);
     assert.equal(await pushDeviceCount(me.userId), 0);
+    assert.equal(await hasPushDevice(me.userId, first.subscription.endpoint), false);
+  });
+
+  it("ignores and cleans up push subscriptions tied to expired sessions", async () => {
+    const expired = await startSession(me.userId);
+    const expiredKey = sessionKey(expired)!;
+    const sub = device();
+    await savePushDevice(me.userId, sub.subscription, null, expiredKey);
+    assert.equal(await hasPushDevice(me.userId, sub.subscription.endpoint, expiredKey), true);
+
+    await sql`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE id = ${expiredKey}`;
+    assert.equal(await hasPushDevice(me.userId, sub.subscription.endpoint), false);
+    assert.equal(await pushDeviceCount(me.userId), 0);
+    received.length = 0;
+    assert.equal(await sendPush(me.userId, { title: "t", body: "b", url: "/" }), 0);
+    assert.equal(received.length, 0);
+
+    await removeExpired();
+    const rows = await sql`SELECT 1 FROM push_subscriptions WHERE endpoint = ${sub.subscription.endpoint}`;
+    assert.equal(rows.length, 0);
   });
 });

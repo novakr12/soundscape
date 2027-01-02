@@ -83,8 +83,26 @@ export async function removePushDevice(userId: string, endpoint: string) {
   await sql`DELETE FROM push_subscriptions WHERE user_id = ${userId} AND endpoint = ${endpoint}`;
 }
 
+export async function hasPushDevice(userId: string, endpoint: string, sessionId?: string | null): Promise<boolean> {
+  const rows = await sql`
+    SELECT p.id, p.session_id
+    FROM push_subscriptions p
+    WHERE p.user_id = ${userId}
+      AND p.endpoint = ${endpoint}
+      AND (p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at > now()))`;
+  if (rows.length === 0) return false;
+  if (sessionId && rows[0].session_id !== sessionId) {
+    await sql`UPDATE push_subscriptions SET session_id = ${sessionId} WHERE id = ${rows[0].id}`;
+  }
+  return true;
+}
+
 export async function pushDeviceCount(userId: string): Promise<number> {
-  const [row] = await sql`SELECT count(*)::int AS count FROM push_subscriptions WHERE user_id = ${userId}`;
+  const [row] = await sql`
+    SELECT count(*)::int AS count
+    FROM push_subscriptions p
+    WHERE p.user_id = ${userId}
+      AND (p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at > now()))`;
   return row.count;
 }
 
@@ -115,7 +133,11 @@ export function buildPushRequest(
 }
 
 export async function sendPush(userId: string, message: PushMessage): Promise<number> {
-  const devices = await sql`SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ${userId}`;
+  const devices = await sql`
+    SELECT p.id, p.endpoint, p.p256dh, p.auth
+    FROM push_subscriptions p
+    WHERE p.user_id = ${userId}
+      AND (p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at > now()))`;
   if (devices.length === 0) return 0;
   const keys = await vapidKeys();
   const payload = JSON.stringify(message);

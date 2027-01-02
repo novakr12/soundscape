@@ -184,6 +184,49 @@ describe("parties", () => {
     assert.equal(next[0].tracks[0].songId, `party~${partyId}~song-2`);
   });
 
+  it("keeps the party on the active host device when a second host device plays", async () => {
+    const secondHostDevice = `hostdev2${host.run}`;
+    await report(hostToken, secondHostDevice, {
+      track: { trackId: "other-host-song", title: "Other", artist: "Other Band" },
+      playing: true,
+      time: 5,
+      duration: 180,
+    });
+    assert.deepEqual(await taken(guestToken, guestDevice), []);
+    await call("/api/devices/leave", hostToken, { id: secondHostDevice });
+  });
+
+  it("resends the current song when a guest reloads or reports a previous party song", async () => {
+    // Guest reloads and reports an empty player.
+    await report(guestToken, guestDevice, { track: null, playing: false, time: 0 });
+    const reloaded = (await taken(guestToken, guestDevice)) as { do: string; tracks?: { trackId: string }[] }[];
+    assert.equal(reloaded.length, 1);
+    assert.equal(reloaded[0].do, "take");
+    assert.equal(reloaded[0].tracks?.[0].trackId, second.trackId);
+
+    // Guest was offline across a song change and still reports the previous party song after SETTLE_MS.
+    await sql`UPDATE party_members SET sent_at = now() - interval '1 minute' WHERE user_id = ${guest.userId}`;
+    await report(guestToken, guestDevice, {
+      track: { ...first, songId: `party~${partyId}~song-1` },
+      playing: true,
+      time: 30,
+    });
+    const caughtUp = (await taken(guestToken, guestDevice)) as { do: string; tracks?: { trackId: string }[] }[];
+    assert.equal(caughtUp.length, 1);
+    assert.equal(caughtUp[0].do, "take");
+    assert.equal(caughtUp[0].tracks?.[0].trackId, second.trackId);
+    const view = await (await call("/api/party", guestToken)).json();
+    assert.equal(view.party?.role, "guest");
+  });
+
+  it("keeps the party alive briefly when the host tab reloads and sends leave", async () => {
+    await call("/api/devices/leave", hostToken, { id: hostDevice });
+    const duringReload = await (await call("/api/party", guestToken)).json();
+    assert.equal(duringReload.party?.id, partyId);
+    await report(hostToken, hostDevice, { track: second, playing: true, time: 1, duration: 180 });
+    await taken(guestToken, guestDevice);
+  });
+
   it("puts songs a guest adds on the host's player, matched to the host's library", async () => {
     const pick = { trackId: "picked-band-guest-pick", title: "Guest Pick", artist: "Picked Band", songId: "theirs-9" };
     const added = await call(`/api/party/${partyId}/add`, guestToken, { track: pick, next: true });
@@ -250,6 +293,24 @@ describe("parties", () => {
     assert.equal(view.party, null);
     const hosting = await (await call("/api/party", hostToken)).json();
     assert.deepEqual(hosting.party.guests, []);
+  });
+
+  it("serves party covers whose coverArt id contains a colon", async () => {
+    await report(strangerToken, strangerDevice, {});
+    assert.equal((await call(`/api/party/${partyId}/join`, strangerToken, { deviceId: strangerDevice })).status, 200);
+    await taken(strangerToken, strangerDevice);
+
+    const colonEncoded = { ...first, cover: "/api/navidrome/cover/al%3A9" };
+    await report(hostToken, hostDevice, { track: colonEncoded, playing: true, time: 10 });
+    const encodedRes = await call(`/api/party/${partyId}/cover/al%3A9`, strangerToken);
+    assert.equal(encodedRes.status, 200);
+    assert.equal(encodedRes.headers.get("content-type"), "image/png");
+
+    const colonRaw = { ...first, cover: "/api/navidrome/cover/al:10" };
+    await report(hostToken, hostDevice, { track: colonRaw, playing: true, time: 12 });
+    const rawRes = await call(`/api/party/${partyId}/cover/al%3A10`, strangerToken);
+    assert.equal(rawRes.status, 200);
+    assert.equal(rawRes.headers.get("content-type"), "image/png");
   });
 
   it("pauses everyone when the host ends the party", async () => {

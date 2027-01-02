@@ -23,12 +23,16 @@ export default function ConnectButton({ device }: { device: string }) {
   async function connect() {
     setState({ busy: true });
     const key = `soundscape-connect:${device}`;
-    const result = await connectDesktop(device, savedToken(key));
-    if (!result.token || !result.user) return setState({ error: result.error ?? "Something went wrong." });
-    if (result.id) saveToken(key, result.id);
-    const params = new URLSearchParams({ token: result.token, user: result.user });
-    window.location.replace(`/desktop/connected#${params}`);
-    setState({ sent: true });
+    try {
+      const result = await connectDesktop(device, savedToken(key));
+      if (!result.token || !result.user) return setState({ error: result.error ?? "Something went wrong." });
+      if (result.id) saveToken(key, result.id);
+      const params = new URLSearchParams({ token: result.token, user: result.user });
+      window.location.replace(`/desktop/connected#${params}`);
+      setState({ sent: true });
+    } catch {
+      setState({ error: "Could not reach Soundscape. Try again." });
+    }
   }
 
   return (

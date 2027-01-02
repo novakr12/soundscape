@@ -5,6 +5,7 @@ export const keys = {
   loginFailuresFrom: (username: string, address: string) => `login:fail:${username}:from:${address}`,
   loginFailuresAt: (address: string) => `login:fail-at:${address}`,
   importLock: (userId: string) => `import:lock:${userId}`,
+  historyGeneration: (userId: string) => `history:gen:${userId}`,
   coverProgress: (userId: string) => `covers:progress:${userId}`,
   coverLink: (trackId: string) => `cover-link:${trackId}`,
   lastfmProgress: (userId: string) => `lastfm:progress:${userId}`,
@@ -13,6 +14,7 @@ export const keys = {
   viewpoint: (userId: string, year: number) => `viewpoint:${userId}:${year}`,
   waveformFull: (ownerId: string, songId: string) => `waveform:nd:${ownerId}:${songId}`,
   waveformPreview: (trackId: string) => `waveform:preview:${trackId}`,
+  navidromeAlbums: (userId: string) => `navidrome-albums:${userId}`,
   lastBackup: "backup:last",
 };
 
@@ -75,6 +77,10 @@ export async function removeExpired() {
       SELECT ctid FROM cover_cache ORDER BY expires_at DESC OFFSET 5000
     )`;
   await sql`DELETE FROM sessions WHERE expires_at <= now()`;
+  await sql`
+    DELETE FROM push_subscriptions
+    WHERE session_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = push_subscriptions.session_id)`;
   await sql`DELETE FROM player_devices WHERE seen_at < now() - interval '1 day'`;
   await sql`DELETE FROM player_commands WHERE created_at < now() - interval '1 hour'`;
   await sql`DELETE FROM parties WHERE ended_at IS NOT NULL AND ended_at < now() - interval '7 days'`;

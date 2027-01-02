@@ -8,6 +8,7 @@ export function eventStream(
   request: Request,
   channels: string[],
   toEvent: (channel: string, message: string) => string | null,
+  options: { check?: () => Promise<boolean>; heartbeatMs?: number } = {},
 ) {
   let cleanup = () => {};
 
@@ -16,6 +17,7 @@ export function eventStream(
       let closed = false;
       const listeners: { unlisten: () => Promise<void> }[] = [];
       let heartbeat: ReturnType<typeof setInterval> | null = null;
+      let checking = false;
 
       const close = (fromCancel = false) => {
         if (closed) return;
@@ -59,8 +61,27 @@ export function eventStream(
 
       request.signal.addEventListener("abort", onAbort, { once: true });
       heartbeat = setInterval(() => {
+        if (options.check) {
+          if (checking) return;
+          checking = true;
+          options
+            .check()
+            .then((ok) => {
+              checking = false;
+              if (closed) return;
+              if (!ok) {
+                close(false);
+                return;
+              }
+              if (controller.desiredSize === null || controller.desiredSize > 0) enqueue(PING_BYTES);
+            })
+            .catch(() => {
+              checking = false;
+            });
+          return;
+        }
         if (controller.desiredSize === null || controller.desiredSize > 0) enqueue(PING_BYTES);
-      }, 25_000);
+      }, options.heartbeatMs ?? 25_000);
       try {
         for (const channel of channels) {
           if (closed) return;

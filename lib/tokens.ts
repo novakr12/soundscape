@@ -94,6 +94,13 @@ export async function revokeAuthorization(header: string | null): Promise<boolea
   return rows.length > 0;
 }
 
+export async function isAuthorizationValid(header: string | null, userId: string): Promise<boolean> {
+  const match = header?.match(/^token\s+(\S+)$/i);
+  if (!match) return false;
+  const rows = await sql`SELECT 1 FROM api_tokens WHERE token = ${hash(match[1])} AND user_id = ${userId}`;
+  return rows.length > 0;
+}
+
 export async function userForAuthorization(
   header: string | null,
   userAgent?: string | null,

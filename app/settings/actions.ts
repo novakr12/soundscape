@@ -9,12 +9,24 @@ import { clientAddress } from "@/lib/client-address";
 import { refillCovers } from "@/lib/covers";
 import { clearLoginAttempt, takeLoginAttempt } from "@/lib/live";
 import { deleteAllPlays } from "@/lib/play-edits";
-import { PushError, type PushSubscriptionJson, removePushDevice, savePushDevice, sendPush } from "@/lib/push";
+import {
+  hasPushDevice,
+  PushError,
+  type PushSubscriptionJson,
+  removePushDevice,
+  savePushDevice,
+  sendPush,
+} from "@/lib/push";
 import { currentSessionKey, logOut, logOutOtherDevices, requireUserId } from "@/lib/session";
 import { createInvite, signupMode } from "@/lib/signups";
 import { changePassword, MIN_PASSWORD_LENGTH, verifyPassword } from "@/lib/users";
 
 export type PushResult = { error?: string; delivered?: number };
+
+export async function checkPushSubscription(endpoint: string): Promise<boolean> {
+  const userId = await requireUserId();
+  return hasPushDevice(userId, String(endpoint), await currentSessionKey());
+}
 
 export async function savePushSubscription(subscription: PushSubscriptionJson): Promise<PushResult> {
   const userId = await requireUserId();

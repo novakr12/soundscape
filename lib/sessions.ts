@@ -26,6 +26,12 @@ export async function sessionUser(token: string | undefined, now = Date.now()): 
 
 export const sessionKey = (token: string | undefined) => (token ? hash(token) : null);
 
+export async function isSessionValid(token: string, userId: string, now = Date.now()): Promise<boolean> {
+  const rows = await sql`
+    SELECT 1 FROM sessions WHERE id = ${hash(token)} AND user_id = ${userId} AND expires_at > ${new Date(now)}`;
+  return rows.length > 0;
+}
+
 export async function endSession(token: string | undefined) {
   if (!token) return;
   await sql`DELETE FROM push_subscriptions WHERE session_id = ${hash(token)}`;
